@@ -44,4 +44,21 @@ describe("analyzeSlowTypes", () => {
 
     expect(result.suggestions.length).toBe(1);
   });
+
+  it("aggregates the same type across different locations", () => {
+    const result = analyzeSlowTypes(
+      [
+        { typeName: "SharedType<T>", durationMs: 300, file: "a.ts", line: 1, kind: "check:A" },
+        { typeName: "SharedType<T>", durationMs: 250, file: "b.ts", line: 2, kind: "check:B" },
+        { typeName: "OtherType", durationMs: 400, file: "c.ts", line: 3, kind: "check:C" },
+      ],
+      { top: 10, minMs: 1 },
+    );
+
+    expect(result.top.map((x) => [x.typeName, x.durationMs, x.occurrences])).toEqual([
+      ["SharedType<T>", 550, 2],
+      ["OtherType", 400, 1],
+    ]);
+    expect(result.top[0]?.location).toEqual({ file: "a.ts", line: 1, character: undefined });
+  });
 });

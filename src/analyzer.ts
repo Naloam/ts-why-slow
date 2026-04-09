@@ -6,13 +6,14 @@ export function analyzeSlowTypes(
   options: AnalyzeOptions,
 ): AnalysisResult {
   const grouped = new Map<string, SlowTypeRecord>();
+  const peakEntryDurationByType = new Map<string, number>();
 
   for (const entry of entries) {
     if (entry.durationMs < options.minMs) {
       continue;
     }
 
-    const key = `${entry.typeName}@@${entry.file ?? ""}@@${entry.line ?? ""}`;
+    const key = entry.typeName;
     const current = grouped.get(key);
     if (!current) {
       grouped.set(key, {
@@ -26,11 +27,21 @@ export function analyzeSlowTypes(
         occurrences: 1,
         rawKinds: [entry.kind],
       });
+      peakEntryDurationByType.set(key, entry.durationMs);
       continue;
     }
 
     current.durationMs += entry.durationMs;
     current.occurrences += 1;
+    const peakEntryDuration = peakEntryDurationByType.get(key) ?? 0;
+    if (entry.durationMs > peakEntryDuration) {
+      current.location = {
+        file: entry.file,
+        line: entry.line,
+        character: entry.character,
+      };
+      peakEntryDurationByType.set(key, entry.durationMs);
+    }
     if (!current.rawKinds.includes(entry.kind)) {
       current.rawKinds.push(entry.kind);
     }
