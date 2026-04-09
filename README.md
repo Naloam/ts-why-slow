@@ -24,6 +24,7 @@ tsc --generateTrace ./trace-output
 npx ts-why-slow ./trace-output
 npx ts-why-slow ./trace-output --top 20 --min-ms 5
 npx ts-why-slow ./trace-output --format json > slow-types.json
+npx ts-why-slow ./trace-output --format md --output ./slow-types-report.md
 ```
 
 Example output:
@@ -44,7 +45,8 @@ Example output:
 
 - `--top <n>`: show top N records (default 10)
 - `--min-ms <n>`: ignore records below threshold in ms (default 1)
-- `--format <table|json>`: output mode (default table)
+- `--format <table|json|md>`: output mode (default table)
+- `--output <file>`: write report to file
 - `--no-color`: disable color
 
 ## Performance Tips

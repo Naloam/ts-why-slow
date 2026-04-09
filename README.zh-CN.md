@@ -31,6 +31,7 @@ npx ts-why-slow ./trace-output
 # 3) 常用参数
 npx ts-why-slow ./trace-output --top 20 --min-ms 5
 npx ts-why-slow ./trace-output --format json > slow-types.json
+npx ts-why-slow ./trace-output --format md --output ./slow-types-report.md
 ```
 
 ## 输出说明
@@ -45,7 +46,8 @@ npx ts-why-slow ./trace-output --format json > slow-types.json
 
 - --top <n>: 展示前 n 项（默认 10）
 - --min-ms <n>: 过滤低于阈值的项（默认 1）
-- --format <table|json>: 输出模式（默认 table）
+- --format <table|json|md>: 输出模式（默认 table）
+- --output <file>: 将报告写入文件
 - --no-color: 关闭彩色输出
 
 ## 推荐排查流程

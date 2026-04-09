@@ -47,4 +47,34 @@ describe("renderOutput", () => {
     expect(output).toContain("Hits");
     expect(output).toContain("50.0%");
   });
+
+  it("renders markdown report", () => {
+    const output = renderOutput(
+      {
+        top: [
+          {
+            typeName: "DeepPartial<AppConfig>",
+            durationMs: 120,
+            location: { file: "src/config.ts", line: 8 },
+            occurrences: 2,
+            rawKinds: ["checkTypes:structuredTypeRelatedTo"],
+          },
+        ],
+        suggestions: [
+          {
+            typeName: "DeepPartial<AppConfig>",
+            reason: "deep type",
+            advice: "Use bounded depth",
+          },
+        ],
+        totalDurationMs: 240,
+      },
+      "md",
+      false,
+    );
+
+    expect(output).toContain("# ts-why-slow report");
+    expect(output).toContain("| # | Type | Location | Duration | Share | Hits |");
+    expect(output).toContain("## Suggestions");
+  });
 });

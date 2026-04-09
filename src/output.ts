@@ -4,11 +4,15 @@ import { Chalk } from "chalk";
 import stringWidth from "string-width";
 import type { AnalysisResult } from "./types.js";
 
-export type OutputFormat = "table" | "json";
+export type OutputFormat = "table" | "json" | "md";
 
 export function renderOutput(result: AnalysisResult, format: OutputFormat, color: boolean): string {
   if (format === "json") {
     return JSON.stringify(result, null, 2);
+  }
+
+  if (format === "md") {
+    return renderMarkdown(result);
   }
 
   const paint = color ? chalk : new Chalk({ level: 0 });
@@ -68,6 +72,46 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
   }
 
   return lines.join("\n");
+}
+
+function renderMarkdown(result: AnalysisResult): string {
+  const lines: string[] = [];
+  lines.push("# ts-why-slow report");
+  lines.push("");
+  lines.push(`Generated at: ${new Date().toISOString()}`);
+  lines.push("");
+
+  if (result.top.length === 0) {
+    lines.push("No slow type records found with current filters.");
+  } else {
+    lines.push("## Top slow types");
+    lines.push("");
+    lines.push("| # | Type | Location | Duration | Share | Hits |");
+    lines.push("|---:|---|---|---:|---:|---:|");
+
+    for (let index = 0; index < result.top.length; index += 1) {
+      const item = result.top[index];
+      const share = result.totalDurationMs > 0 ? (item.durationMs / result.totalDurationMs) * 100 : 0;
+      lines.push(
+        `| ${index + 1} | ${escapeMd(item.typeName)} | ${escapeMd(formatLocation(item.location?.file, item.location?.line))} | ${Math.round(item.durationMs).toLocaleString()}ms | ${share.toFixed(1)}% | ${item.occurrences} |`,
+      );
+    }
+  }
+
+  if (result.suggestions.length > 0) {
+    lines.push("");
+    lines.push("## Suggestions");
+    lines.push("");
+    for (const suggestion of result.suggestions) {
+      lines.push(`- **${escapeMd(suggestion.typeName)}**: ${escapeMd(suggestion.advice)}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+function escapeMd(input: string): string {
+  return input.replace(/\|/g, "\\|").replace(/\n/g, " ");
 }
 
 function heatBar(ms: number, maxMs: number): string {
