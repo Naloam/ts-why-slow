@@ -7,6 +7,7 @@ Find the slowest TypeScript types from `tsc --generateTrace` output.
 - top slow types
 - source location hints
 - optimization suggestions
+- type id to readable type name mapping via `types.json`
 
 ## Install
 
@@ -53,5 +54,6 @@ npm run build
 ## Limitations
 
 - Trace schema can vary by TypeScript version.
+- Some events still do not expose direct type names, even with `types.json` mapping.
 - Some events do not carry exact source positions.
 - Suggestions are heuristic and should be validated with profiling changes.

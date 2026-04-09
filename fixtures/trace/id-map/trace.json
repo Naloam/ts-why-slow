@@ -1,0 +1,20 @@
+[
+  {
+    "name": "structuredTypeRelatedTo",
+    "cat": "checkTypes",
+    "dur": 5000000,
+    "args": {
+      "sourceId": 101,
+      "targetId": 102
+    }
+  },
+  {
+    "name": "checkExpression",
+    "cat": "check",
+    "dur": 1200000,
+    "args": {
+      "path": "src/app.ts",
+      "pos": 15
+    }
+  }
+]

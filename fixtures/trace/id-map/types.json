@@ -1,0 +1,12 @@
+[
+  {
+    "id": 101,
+    "symbolName": "UserWithPermissions",
+    "display": "UserWithPermissions"
+  },
+  {
+    "id": 102,
+    "symbolName": "DeepPartial<AppConfig>",
+    "display": "DeepPartial<AppConfig>"
+  }
+]

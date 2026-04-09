@@ -21,9 +21,9 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
   } else {
     const maxMs = Math.max(...result.top.map((item) => item.durationMs), 1);
     const table = new Table({
-      head: ["#", "Type", "Location", "Duration", "Heat"],
+      head: ["#", "Type", "Location", "Duration", "Share", "Hits", "Heat"],
       style: { compact: true, head: ["cyan"] },
-      colWidths: [5, 42, 36, 14, 18],
+      colWidths: [5, 42, 36, 12, 9, 7, 14],
       wordWrap: true,
       chars: {
         top: "",
@@ -45,11 +45,14 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
     });
 
     result.top.forEach((item, index) => {
+      const share = result.totalDurationMs > 0 ? (item.durationMs / result.totalDurationMs) * 100 : 0;
       table.push([
         `${index + 1}`,
         item.typeName,
         formatLocation(item.location?.file, item.location?.line),
         `${Math.round(item.durationMs).toLocaleString()}ms`,
+        `${share.toFixed(1)}%`,
+        `${item.occurrences}`,
         heatBar(item.durationMs, maxMs),
       ]);
     });

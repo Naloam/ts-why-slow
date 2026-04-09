@@ -11,4 +11,21 @@ describe("parseTraceDirectory", () => {
     expect(entries[0]?.typeName).toBe("UserWithPermissions");
     expect(entries[0]?.durationMs).toBe(4823);
   });
+
+  it("resolves type names from types.json by type id", () => {
+    const traceDir = path.resolve("fixtures/trace/id-map");
+    const entries = parseTraceDirectory(traceDir);
+
+    expect(entries[0]?.typeName).toBe("UserWithPermissions -> DeepPartial<AppConfig>");
+    expect(entries[0]?.durationMs).toBe(5000);
+  });
+
+  it("infers line number from file path and position", () => {
+    const traceDir = path.resolve("fixtures/trace/id-map");
+    const entries = parseTraceDirectory(traceDir);
+    const checkExpression = entries.find((entry) => entry.kind === "check:checkExpression");
+
+    expect(checkExpression?.file).toContain("src/app.ts");
+    expect(checkExpression?.line).toBe(2);
+  });
 });

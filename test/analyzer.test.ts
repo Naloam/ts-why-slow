@@ -32,4 +32,16 @@ describe("analyzeSlowTypes", () => {
 
     expect(result.suggestions[0]?.advice).toContain("bounded");
   });
+
+  it("deduplicates suggestions for repeated type names", () => {
+    const result = analyzeSlowTypes(
+      [
+        { typeName: "SameType", durationMs: 120, file: "a.ts", line: 1, kind: "check:A" },
+        { typeName: "SameType", durationMs: 140, file: "b.ts", line: 2, kind: "check:B" },
+      ],
+      { top: 10, minMs: 1 },
+    );
+
+    expect(result.suggestions.length).toBe(1);
+  });
 });
