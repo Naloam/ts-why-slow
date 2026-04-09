@@ -24,63 +24,73 @@ const FILE_KEYS = ["file", "path", "fileName", "sourceFile"];
 const LINE_KEYS = ["line", "lineNumber", "startLine"];
 const CHAR_KEYS = ["character", "column", "startCharacter", "startCol"];
 const TYPE_ID_KEYS = ["typeId", "targetId", "sourceId", "id", "objectTypeId", "sourceTypeId", "targetTypeId"];
-const INCLUDED_CATEGORIES = new Set(["check", "checktypes", "instantiation"]);
+const INCLUDED_CATEGORIES = new Set(["checktypes", "instantiation"]);
 const EXCLUDED_CATEGORIES = new Set(["__metadata", "program", "parse", "bind", "emit"]);
+const EXCLUDED_EVENT_NAME_PATTERNS = [/sourcefile/i, /program/i];
+const CHECK_EVENT_NAME_PATTERNS = [/expression/i, /relation/i, /signature/i, /assign/i, /instantiat/i, /type/i];
 
 const lineMapCache = new Map<string, number[]>();
 
 export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
-  const stats = fs.statSync(traceDir, { throwIfNoEntry: false });
+  const resolvedTraceDir = path.resolve(traceDir);
+  const stats = fs.statSync(resolvedTraceDir, { throwIfNoEntry: false });
   if (!stats || !stats.isDirectory()) {
     throw new Error(`Trace directory not found: ${traceDir}`);
   }
 
   const jsonFiles = fs
-    .readdirSync(traceDir)
+    .readdirSync(resolvedTraceDir)
     .filter((entry) => entry.endsWith(".json"))
-    .map((entry) => path.join(traceDir, entry));
+    .sort((left, right) => left.localeCompare(right))
+    .map((entry) => path.join(resolvedTraceDir, entry));
 
   if (jsonFiles.length === 0) {
     throw new Error(`No JSON trace files found in ${traceDir}`);
   }
 
   const typeMap = loadTypesMap(jsonFiles);
-  const allEvents = loadTraceEvents(jsonFiles);
+  const { events: allEvents, parseErrors } = loadTraceEvents(jsonFiles);
 
   if (allEvents.length === 0) {
+    if (parseErrors.length > 0) {
+      throw parseErrors[0];
+    }
     throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
   }
 
   return allEvents
-    .map((event) => mapEventToTiming(event, typeMap, traceDir))
+    .map((event) => mapEventToTiming(event, typeMap, resolvedTraceDir))
     .filter((item): item is ParsedTypeTiming => item !== null);
 }
 
-function loadTraceEvents(jsonFiles: string[]): unknown[] {
+function loadTraceEvents(jsonFiles: string[]): { events: unknown[]; parseErrors: Error[] } {
   const allEvents: unknown[] = [];
-  const traceJson = jsonFiles.find((filePath) => path.basename(filePath).toLowerCase() === "trace.json");
-  const candidates = traceJson
-    ? [traceJson]
-    : jsonFiles.filter((filePath) => path.basename(filePath).toLowerCase() !== "types.json");
+  const parseErrors: Error[] = [];
+  const candidates = jsonFiles
+    .filter((filePath) => path.basename(filePath).toLowerCase() !== "types.json")
+    .sort(compareTraceFiles);
 
   for (const filePath of candidates) {
-    const parsed = tryParseJson(filePath);
-    if (!parsed) {
-      continue;
-    }
-
-    if (Array.isArray(parsed)) {
-      if (parsed.some(isTraceEventLike)) {
-        allEvents.push(...parsed);
+    const parsed = tryReadJsonFile(filePath);
+    if (!parsed.value) {
+      if (isTraceLikeFile(filePath) && parsed.error) {
+        parseErrors.push(parsed.error);
       }
       continue;
     }
 
-    if (isRecord(parsed) && Array.isArray(parsed.traceEvents)) {
-      allEvents.push(...parsed.traceEvents);
+    if (Array.isArray(parsed.value)) {
+      if (parsed.value.some(isTraceEventLike)) {
+        allEvents.push(...parsed.value);
+      }
+      continue;
+    }
+
+    if (isRecord(parsed.value) && Array.isArray(parsed.value.traceEvents)) {
+      allEvents.push(...parsed.value.traceEvents);
     }
   }
-  return allEvents;
+  return { events: allEvents, parseErrors };
 }
 
 function loadTypesMap(jsonFiles: string[]): Map<number, TypeInfo> {
@@ -90,13 +100,12 @@ function loadTypesMap(jsonFiles: string[]): Map<number, TypeInfo> {
     return typeMap;
   }
 
-  const raw = fs.readFileSync(typesFile, "utf8");
-  const parsed = tryParseJson(typesFile);
-  if (!Array.isArray(parsed)) {
+  const parsed = tryReadJsonFile(typesFile);
+  if (!Array.isArray(parsed.value)) {
     return typeMap;
   }
 
-  for (const item of parsed) {
+  for (const item of parsed.value) {
     if (!isRecord(item)) {
       continue;
     }
@@ -117,21 +126,13 @@ function loadTypesMap(jsonFiles: string[]): Map<number, TypeInfo> {
   return typeMap;
 }
 
-function tryParseJson(filePath: string): JsonValue | undefined {
+function tryReadJsonFile(filePath: string): { value?: JsonValue; error?: Error } {
   const raw = fs.readFileSync(filePath, "utf8");
   try {
-    return JSON.parse(raw) as JsonValue;
-  } catch {
-    return undefined;
-  }
-}
-
-function safeJsonParse(raw: string, filePath: string): JsonValue {
-  try {
-    return JSON.parse(raw) as JsonValue;
+    return { value: JSON.parse(raw) as JsonValue };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Unknown parse error";
-    throw new Error(`Failed to parse ${filePath}: ${reason}`);
+    return { error: new Error(`Failed to parse ${filePath}: ${reason}`) };
   }
 }
 
@@ -178,27 +179,26 @@ function mapEventToTiming(
 }
 
 function looksLikeTypeCheckEvent(name: string, cat: string, args: unknown): boolean {
-  const hay = `${name} ${cat}`.toLowerCase();
+  const normalizedName = name.toLowerCase();
   const normalizedCat = cat.toLowerCase();
 
   if (EXCLUDED_CATEGORIES.has(normalizedCat)) {
     return false;
   }
 
+  if (EXCLUDED_EVENT_NAME_PATTERNS.some((pattern) => pattern.test(normalizedName))) {
+    return false;
+  }
+
+  if (hasTypeMetadata(args)) {
+    return true;
+  }
+
   if (INCLUDED_CATEGORIES.has(normalizedCat)) {
     return true;
   }
 
-  if (hay.includes("check") || hay.includes("type") || hay.includes("instantiate")) {
-    return true;
-  }
-
-  if (isRecord(args)) {
-    const maybeType = TYPE_NAME_KEYS.some((key) => typeof findFirstValueByKey(args, key) === "string");
-    return maybeType;
-  }
-
-  return false;
+  return normalizedCat === "check" && CHECK_EVENT_NAME_PATTERNS.some((pattern) => pattern.test(normalizedName));
 }
 
 function inferTypeFromName(name: string): string | undefined {
@@ -230,25 +230,35 @@ function extractLocation(args: Record<string, unknown> | undefined, traceDir: st
     return {};
   }
 
-  const file = normalizeFilePath(findFirstStringByKeys(args, FILE_KEYS), traceDir);
+  const resolvedFile = resolveSourceFilePath(findFirstStringByKeys(args, FILE_KEYS), traceDir);
   const explicitLine = findFirstNumberByKeys(args, LINE_KEYS);
   const pos = findFirstNumberByKeys(args, ["pos", "start", "startPos"]);
-  const line = explicitLine ?? inferLineFromPos(file, pos);
+  const line = explicitLine ?? inferLineFromPos(resolvedFile?.lookupPath, pos);
   const character = findFirstNumberByKeys(args, CHAR_KEYS);
 
-  return { file, line, character };
+  return { file: resolvedFile?.displayPath, line, character };
 }
 
-function normalizeFilePath(input: string | undefined, traceDir: string): string | undefined {
+function resolveSourceFilePath(
+  input: string | undefined,
+  traceDir: string,
+): { displayPath: string; lookupPath?: string } | undefined {
   if (!input) {
     return undefined;
   }
 
-  if (path.isAbsolute(input)) {
-    return input;
+  const normalizedInput = normalizePathSeparators(input);
+  if (isAbsolutePathLike(normalizedInput)) {
+    return {
+      displayPath: toDisplayPath(normalizedInput),
+      lookupPath: normalizedInput,
+    };
   }
 
-  return path.resolve(traceDir, input.replace(/\\/g, "/"));
+  return {
+    displayPath: normalizedInput,
+    lookupPath: findLookupPath(normalizedInput, traceDir),
+  };
 }
 
 function inferLineFromPos(file: string | undefined, pos: number | undefined): number | undefined {
@@ -294,6 +304,70 @@ function getLineStarts(file: string): number[] | undefined {
     return starts;
   } catch {
     return undefined;
+  }
+}
+
+function findLookupPath(relativePath: string, traceDir: string): string | undefined {
+  const candidates = buildLookupCandidates(relativePath, traceDir);
+  return candidates.find(isReadableFile);
+}
+
+function buildLookupCandidates(relativePath: string, traceDir: string): string[] {
+  const bases = [process.cwd(), ...listTraceAncestorDirs(traceDir), path.resolve(traceDir)];
+  const seen = new Set<string>();
+  const candidates: string[] = [];
+
+  for (const base of bases) {
+    const candidate = path.resolve(base, relativePath);
+    if (seen.has(candidate)) {
+      continue;
+    }
+    seen.add(candidate);
+    candidates.push(candidate);
+  }
+
+  return candidates;
+}
+
+function listTraceAncestorDirs(traceDir: string): string[] {
+  const result: string[] = [];
+  let current = path.dirname(path.resolve(traceDir));
+
+  while (!result.includes(current)) {
+    result.push(current);
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+
+  return result;
+}
+
+function toDisplayPath(filePath: string): string {
+  const normalizedPath = normalizePathSeparators(filePath);
+  const relativeToCwd = path.relative(process.cwd(), normalizedPath).replace(/\\/g, "/");
+  if (relativeToCwd.length > 0 && !relativeToCwd.startsWith("../") && relativeToCwd !== "..") {
+    return relativeToCwd;
+  }
+
+  return normalizedPath;
+}
+
+function normalizePathSeparators(input: string): string {
+  return input.replace(/\\/g, "/");
+}
+
+function isAbsolutePathLike(input: string): boolean {
+  return path.isAbsolute(input) || /^[A-Za-z]:\//.test(input);
+}
+
+function isReadableFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
   }
 }
 
@@ -374,6 +448,41 @@ function isTraceEventLike(input: unknown): boolean {
   }
 
   return typeof input.name === "string" && (typeof input.cat === "string" || input.cat === undefined);
+}
+
+function isTraceLikeFile(filePath: string): boolean {
+  return path.basename(filePath).toLowerCase().startsWith("trace");
+}
+
+function compareTraceFiles(left: string, right: string): number {
+  const leftBase = path.basename(left).toLowerCase();
+  const rightBase = path.basename(right).toLowerCase();
+  if (leftBase === rightBase) {
+    return left.localeCompare(right);
+  }
+  if (leftBase === "trace.json") {
+    return -1;
+  }
+  if (rightBase === "trace.json") {
+    return 1;
+  }
+  return leftBase.localeCompare(rightBase);
+}
+
+function hasTypeMetadata(args: unknown): boolean {
+  if (!isRecord(args)) {
+    return false;
+  }
+
+  const hasTypeName = TYPE_NAME_KEYS.some((key) => {
+    const found = findFirstValueByKey(args, key);
+    return typeof found === "string" && found.trim().length > 0;
+  });
+  if (hasTypeName) {
+    return true;
+  }
+
+  return TYPE_ID_KEYS.some((key) => typeof findFirstValueByKey(args, key) === "number");
 }
 
 function findFirstStringByKeys(input: Record<string, unknown>, keys: string[]): string | undefined {

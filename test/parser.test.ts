@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTraceDirectory } from "../src/parser.js";
@@ -10,6 +12,7 @@ describe("parseTraceDirectory", () => {
     expect(entries.length).toBe(3);
     expect(entries[0]?.typeName).toBe("UserWithPermissions");
     expect(entries[0]?.durationMs).toBe(4823);
+    expect(entries[0]?.file).toBe("types/user.ts");
   });
 
   it("resolves type names from types.json by type id", () => {
@@ -25,7 +28,7 @@ describe("parseTraceDirectory", () => {
     const entries = parseTraceDirectory(traceDir);
     const checkExpression = entries.find((entry) => entry.kind === "check:checkExpression");
 
-    expect(checkExpression?.file).toContain("src/app.ts");
+    expect(checkExpression?.file).toBe("src/app.ts");
     expect(checkExpression?.line).toBe(2);
   });
 
@@ -36,4 +39,78 @@ describe("parseTraceDirectory", () => {
     expect(entries.length).toBeGreaterThan(0);
     expect(entries.some((entry) => entry.typeName.includes("UserWithPermissions"))).toBe(true);
   });
+
+  it("ignores coarse file-level check events", () => {
+    withTempTraceDir(
+      {
+        "trace.json": JSON.stringify({
+          traceEvents: [
+            {
+              name: "checkSourceFile",
+              cat: "check",
+              dur: 3000000,
+              args: { path: "src/app.ts" },
+            },
+            {
+              name: "checkExpression",
+              cat: "check",
+              dur: 1000000,
+              args: { path: "src/app.ts", pos: 0 },
+            },
+          ],
+        }),
+      },
+      (traceDir) => {
+        const entries = parseTraceDirectory(traceDir);
+
+        expect(entries).toHaveLength(1);
+        expect(entries[0]?.kind).toBe("check:checkExpression");
+      },
+    );
+  });
+
+  it("loads trace events from multiple json files", () => {
+    withTempTraceDir(
+      {
+        "trace.json": JSON.stringify({
+          traceEvents: [{ name: "checkTypeRelatedTo", cat: "checkTypes", dur: 1000, args: { typeName: "A" } }],
+        }),
+        "trace-part-2.json": JSON.stringify([
+          { name: "instantiateType", cat: "checkTypes", dur: 2000, args: { typeName: "B" } },
+        ]),
+      },
+      (traceDir) => {
+        const entries = parseTraceDirectory(traceDir);
+
+        expect(entries.map((entry) => entry.typeName)).toEqual(["A", "B"]);
+      },
+    );
+  });
+
+  it("throws a parse error when all trace files are malformed", () => {
+    withTempTraceDir(
+      {
+        "trace.json": "{",
+      },
+      (traceDir) => {
+        expect(() => parseTraceDirectory(traceDir)).toThrow(/Failed to parse .*trace\.json/);
+      },
+    );
+  });
 });
+
+function withTempTraceDir(files: Record<string, string>, run: (traceDir: string) => void): void {
+  const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-"));
+
+  try {
+    for (const [relativePath, contents] of Object.entries(files)) {
+      const filePath = path.join(traceDir, relativePath);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, contents, "utf8");
+    }
+
+    run(traceDir);
+  } finally {
+    fs.rmSync(traceDir, { recursive: true, force: true });
+  }
+}
