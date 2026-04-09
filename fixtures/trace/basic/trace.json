@@ -1,0 +1,34 @@
+{
+  "traceEvents": [
+    {
+      "name": "checkTypeRelatedTo",
+      "cat": "checkTypes",
+      "dur": 4823000,
+      "args": {
+        "typeName": "UserWithPermissions",
+        "file": "types/user.ts",
+        "line": 42
+      }
+    },
+    {
+      "name": "instantiateType",
+      "cat": "checkTypes",
+      "dur": 2100000,
+      "args": {
+        "typeName": "DeepPartial<AppConfig>",
+        "file": "lib/config.ts",
+        "line": 11
+      }
+    },
+    {
+      "name": "checkTypeRelatedTo",
+      "cat": "checkTypes",
+      "dur": 1847000,
+      "args": {
+        "typeName": "RouterOutput",
+        "file": "trpc/router.ts",
+        "line": 88
+      }
+    }
+  ]
+}
