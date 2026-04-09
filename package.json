@@ -1,6 +1,6 @@
 {
   "name": "ts-why-slow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Find the slowest TypeScript types from tsc --generateTrace output",
   "main": "dist/cli.js",
   "scripts": {
@@ -9,11 +9,19 @@
     "dev": "tsx src/cli.ts",
     "lint": "tsc --noEmit",
     "prepare": "npm run build",
+    "prepublishOnly": "npm run lint && npm test && npm run build",
     "trace-example": "tsc --generateTrace ./trace-output -p ./fixtures/tsconfig.json"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "typescript",
+    "performance",
+    "trace",
+    "compiler",
+    "cli",
+    "profiling"
+  ],
+  "author": "Naloam",
+  "license": "MIT",
   "type": "module",
   "private": false,
   "files": [
@@ -21,6 +29,17 @@
   ],
   "engines": {
     "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Naloam/ts-why-slow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Naloam/ts-why-slow/issues"
+  },
+  "homepage": "https://github.com/Naloam/ts-why-slow#readme",
+  "publishConfig": {
+    "access": "public"
   },
   "bin": {
     "ts-why-slow": "dist/cli.js"

@@ -2,6 +2,8 @@
 
 Find the slowest TypeScript types from `tsc --generateTrace` output.
 
+中文文档: [README.zh-CN.md](README.zh-CN.md)
+
 ## Why
 `tsc --generateTrace` gives low-level JSON events. This project converts those events into actionable insights:
 - top slow types
@@ -20,6 +22,8 @@ npm i -D ts-why-slow
 ```bash
 tsc --generateTrace ./trace-output
 npx ts-why-slow ./trace-output
+npx ts-why-slow ./trace-output --top 20 --min-ms 5
+npx ts-why-slow ./trace-output --format json > slow-types.json
 ```
 
 Example output:
@@ -43,12 +47,19 @@ Example output:
 - `--format <table|json>`: output mode (default table)
 - `--no-color`: disable color
 
+## Performance Tips
+
+- Start with `--top 20 --min-ms 5` to focus on high-signal slow types.
+- Use `--format json` in CI and compare results over time.
+- Prioritize entries with both high `Share` and high `Hits`.
+
 ## Development
 
 ```bash
 npm run lint
 npm test
 npm run build
+npm run prepublishOnly
 ```
 
 ## Limitations
