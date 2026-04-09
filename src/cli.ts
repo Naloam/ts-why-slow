@@ -1,59 +1,101 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Command } from "commander";
 import { parseTraceDirectory } from "./parser.js";
 import { analyzeSlowTypes } from "./analyzer.js";
 import { renderOutput, type OutputFormat } from "./output.js";
 
-const program = new Command();
+interface CliOptions {
+  top: string;
+  minMs: string;
+  format: string;
+  output?: string;
+  color: boolean;
+}
 
-program
-  .name("ts-why-slow")
-  .description("Find slow TypeScript types from tsc --generateTrace output")
-  .argument("<traceDir>", "path to trace output directory")
-  .option("-t, --top <n>", "show top N slow types", "10")
-  .option("--min-ms <n>", "minimum total milliseconds to include", "1")
-  .option("--format <format>", "output format: table|json|md", "table")
-  .option("-o, --output <file>", "write output to file instead of stdout")
-  .option("--no-color", "disable color output")
-  .action(
-    (traceDir: string, options: { top: string; minMs: string; format: OutputFormat; output?: string; color: boolean }) => {
-    const top = parsePositiveInt(options.top, 10);
-    const minMs = parsePositiveInt(options.minMs, 1);
-    const format = normalizeFormat(options.format);
+export function createProgram(): Command {
+  return new Command()
+    .name("ts-why-slow")
+    .description("Find slow TypeScript types from tsc --generateTrace output")
+    .argument("<traceDir>", "path to trace output directory")
+    .option("-t, --top <n>", "show top N slow types", "10")
+    .option("--min-ms <n>", "minimum total milliseconds to include", "1")
+    .option("--format <format>", "output format: table|json|md", "table")
+    .option("-o, --output <file>", "write output to file instead of stdout")
+    .option("--no-color", "disable color output")
+    .action((traceDir: string, options: CliOptions) => {
+      executeCli(traceDir, options);
+    });
+}
 
-    const entries = parseTraceDirectory(traceDir);
-    const result = analyzeSlowTypes(entries, { top, minMs });
-    const output = renderOutput(result, format, options.color);
+export function runCli(argv: string[] = process.argv): number {
+  try {
+    createProgram().parse(argv);
+    return 0;
+  } catch (error) {
+    process.stderr.write(`${formatCliError(error)}\n`);
+    return 1;
+  }
+}
 
-    if (options.output) {
-      fs.writeFileSync(options.output, `${output}\n`, "utf8");
-      process.stdout.write(`Report written to ${options.output}\n`);
-      return;
-    }
+function executeCli(traceDir: string, options: CliOptions): void {
+  const top = parsePositiveInt(options.top, "--top");
+  const minMs = parseNonNegativeNumber(options.minMs, "--min-ms");
+  const format = normalizeFormat(options.format);
 
-    process.stdout.write(`${output}\n`);
-  },
-  );
+  const entries = parseTraceDirectory(traceDir);
+  const result = analyzeSlowTypes(entries, { top, minMs });
+  const output = renderOutput(result, format, options.output ? false : options.color);
 
-program.parse();
+  if (options.output) {
+    fs.writeFileSync(options.output, `${output}\n`, "utf8");
+    process.stdout.write(`Report written to ${options.output}\n`);
+    return;
+  }
 
-function parsePositiveInt(raw: string, fallback: number): number {
+  process.stdout.write(`${output}\n`);
+}
+
+function parsePositiveInt(raw: string, optionName: string): number {
   const value = Number.parseInt(raw, 10);
-  if (!Number.isFinite(value) || value <= 0) {
-    return fallback;
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${optionName} must be a positive integer. Received: ${raw}`);
+  }
+  return value;
+}
+
+function parseNonNegativeNumber(raw: string, optionName: string): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${optionName} must be a non-negative number. Received: ${raw}`);
   }
   return value;
 }
 
 function normalizeFormat(raw: string): OutputFormat {
-  if (raw === "json") {
-    return "json";
+  const normalized = raw.toLowerCase();
+  if (normalized === "json" || normalized === "md" || normalized === "table") {
+    return normalized;
   }
 
-  if (raw === "md") {
-    return "md";
+  throw new Error(`--format must be one of: table, json, md. Received: ${raw}`);
+}
+
+function formatCliError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isDirectExecution(metaUrl: string): boolean {
+  const entryPoint = process.argv[1];
+  if (!entryPoint) {
+    return false;
   }
 
-  return "table";
+  return metaUrl === pathToFileURL(path.resolve(entryPoint)).href;
+}
+
+if (isDirectExecution(import.meta.url)) {
+  process.exitCode = runCli();
 }

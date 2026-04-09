@@ -26,7 +26,7 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
     const maxMs = Math.max(...result.top.map((item) => item.durationMs), 1);
     const table = new Table({
       head: ["#", "Type", "Location", "Duration", "Share", "Hits", "Heat"],
-      style: { compact: true, head: ["cyan"] },
+      style: color ? { compact: true, head: ["cyan"] } : { compact: true, head: [], border: [] },
       colWidths: [5, 42, 36, 12, 9, 7, 14],
       wordWrap: true,
       chars: {
@@ -71,7 +71,8 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
     }
   }
 
-  return lines.join("\n");
+  const rendered = lines.join("\n");
+  return color ? rendered : stripAnsi(rendered);
 }
 
 function renderMarkdown(result: AnalysisResult): string {
@@ -143,4 +144,8 @@ function indent(input: string, spaces: number): string {
 
 export function estimateDisplayWidth(text: string): number {
   return stringWidth(text);
+}
+
+function stripAnsi(input: string): string {
+  return input.replace(/\u001B\[[0-9;]*m/g, "");
 }

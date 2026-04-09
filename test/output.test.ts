@@ -46,6 +46,7 @@ describe("renderOutput", () => {
     expect(output).toContain("Share");
     expect(output).toContain("Hits");
     expect(output).toContain("50.0%");
+    expect(output).not.toMatch(/\u001b\[/);
   });
 
   it("renders markdown report", () => {
