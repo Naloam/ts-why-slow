@@ -47,6 +47,10 @@ export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
   const typeMap = loadTypesMap(jsonFiles);
   const allEvents = loadTraceEvents(jsonFiles);
 
+  if (allEvents.length === 0) {
+    throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
+  }
+
   return allEvents
     .map((event) => mapEventToTiming(event, typeMap, traceDir))
     .filter((item): item is ParsedTypeTiming => item !== null);
@@ -54,14 +58,17 @@ export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
 
 function loadTraceEvents(jsonFiles: string[]): unknown[] {
   const allEvents: unknown[] = [];
-  for (const filePath of jsonFiles) {
-    const base = path.basename(filePath).toLowerCase();
-    if (base === "types.json") {
+  const traceJson = jsonFiles.find((filePath) => path.basename(filePath).toLowerCase() === "trace.json");
+  const candidates = traceJson
+    ? [traceJson]
+    : jsonFiles.filter((filePath) => path.basename(filePath).toLowerCase() !== "types.json");
+
+  for (const filePath of candidates) {
+    const parsed = tryParseJson(filePath);
+    if (!parsed) {
       continue;
     }
 
-    const raw = fs.readFileSync(filePath, "utf8");
-    const parsed = safeJsonParse(raw, filePath);
     if (Array.isArray(parsed)) {
       if (parsed.some(isTraceEventLike)) {
         allEvents.push(...parsed);
@@ -84,7 +91,7 @@ function loadTypesMap(jsonFiles: string[]): Map<number, TypeInfo> {
   }
 
   const raw = fs.readFileSync(typesFile, "utf8");
-  const parsed = safeJsonParse(raw, typesFile);
+  const parsed = tryParseJson(typesFile);
   if (!Array.isArray(parsed)) {
     return typeMap;
   }
@@ -108,6 +115,15 @@ function loadTypesMap(jsonFiles: string[]): Map<number, TypeInfo> {
   }
 
   return typeMap;
+}
+
+function tryParseJson(filePath: string): JsonValue | undefined {
+  const raw = fs.readFileSync(filePath, "utf8");
+  try {
+    return JSON.parse(raw) as JsonValue;
+  } catch {
+    return undefined;
+  }
 }
 
 function safeJsonParse(raw: string, filePath: string): JsonValue {

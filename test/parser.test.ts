@@ -28,4 +28,12 @@ describe("parseTraceDirectory", () => {
     expect(checkExpression?.file).toContain("src/app.ts");
     expect(checkExpression?.line).toBe(2);
   });
+
+  it("ignores malformed non-trace json files", () => {
+    const traceDir = path.resolve("fixtures/trace/id-map");
+    const entries = parseTraceDirectory(traceDir);
+
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.some((entry) => entry.typeName.includes("UserWithPermissions"))).toBe(true);
+  });
 });
