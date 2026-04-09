@@ -1,0 +1,41 @@
+{
+  "name": "ts-why-slow",
+  "version": "0.1.0",
+  "description": "Find the slowest TypeScript types from tsc --generateTrace output",
+  "main": "dist/cli.js",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsup src/cli.ts --format esm --dts --clean --out-dir dist",
+    "dev": "tsx src/cli.ts",
+    "lint": "tsc --noEmit",
+    "prepare": "npm run build",
+    "trace-example": "tsc --generateTrace ./trace-output -p ./fixtures/tsconfig.json"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "private": false,
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "ts-why-slow": "dist/cli.js"
+  },
+  "dependencies": {
+    "chalk": "^5.6.2",
+    "cli-table3": "^0.6.5",
+    "commander": "^14.0.3",
+    "string-width": "^8.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.2",
+    "tsup": "^8.5.1",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.4"
+  }
+}
