@@ -13,11 +13,11 @@ describe("runCli", () => {
     expect(result.stdout).toBe("");
   });
 
-  it("rejects invalid top values", () => {
-    const result = captureCli(() => runCli(["node", "ts-why-slow", "fixtures/trace/basic", "--top", "0"]));
+  it.each(["0", "1.5", "10abc", "1e2", "9007199254740992"])("rejects invalid top value %s", (value) => {
+    const result = captureCli(() => runCli(["node", "ts-why-slow", "fixtures/trace/basic", "--top", value]));
 
     expect(result.exitCode).toBe(1);
-    expect(result.stderr.trim()).toBe("--top must be a positive integer. Received: 0");
+    expect(result.stderr.trim()).toBe(`--top must be a positive integer. Received: ${value}`);
   });
 
   it("rejects negative min-ms values", () => {

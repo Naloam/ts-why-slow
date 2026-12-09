@@ -59,8 +59,9 @@ function executeCli(traceDir: string, options: CliOptions): void {
 }
 
 function parsePositiveInt(raw: string, optionName: string): number {
-  const value = Number.parseInt(raw, 10);
-  if (!Number.isInteger(value) || value <= 0) {
+  const input = raw.trim();
+  const value = Number(input);
+  if (!/^\+?\d+$/.test(input) || !Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`${optionName} must be a positive integer. Received: ${raw}`);
   }
   return value;
@@ -93,7 +94,17 @@ function isDirectExecution(metaUrl: string): boolean {
     return false;
   }
 
-  return metaUrl === pathToFileURL(path.resolve(entryPoint)).href;
+  const absolutePath = path.resolve(entryPoint);
+  if (metaUrl === pathToFileURL(absolutePath).href) {
+    return true;
+  }
+
+  // npm links node_modules/.bin to the packaged file on Unix.
+  try {
+    return metaUrl === pathToFileURL(fs.realpathSync(absolutePath)).href;
+  } catch {
+    return false;
+  }
 }
 
 if (isDirectExecution(import.meta.url)) {

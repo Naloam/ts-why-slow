@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run from the repository root after building.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+package="$(npm pack --ignore-scripts --pack-destination "$tmp")"
+npm install --prefix "$tmp/install" --ignore-scripts --no-audit --no-fund "$tmp/$package"
+bin="$tmp/install/node_modules/.bin/ts-why-slow"
+trace="$PWD/fixtures/trace/basic"
+
+"$bin" --help | grep -q 'Usage: ts-why-slow'
+"$bin" "$trace" --top 1 --format json > "$tmp/report.json"
+node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$tmp/report.json"
+
+for value in 1.5 10abc; do
+  if "$bin" "$trace" --top "$value" > "$tmp/out" 2> "$tmp/err"; then
+    echo "Expected --top $value to fail" >&2
+    exit 1
+  fi
+  grep -Fq -- "--top must be a positive integer. Received: $value" "$tmp/err"
+done

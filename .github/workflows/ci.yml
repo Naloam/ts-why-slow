@@ -29,3 +29,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Test npm-installed CLI
+        run: bash scripts/test-installed-cli.sh
