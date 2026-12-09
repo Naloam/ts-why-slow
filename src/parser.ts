@@ -81,13 +81,17 @@ function loadTraceEvents(jsonFiles: string[]): { events: unknown[]; parseErrors:
 
     if (Array.isArray(parsed.value)) {
       if (parsed.value.some(isTraceEventLike)) {
-        allEvents.push(...parsed.value);
+        for (const event of parsed.value) {
+          allEvents.push(event);
+        }
       }
       continue;
     }
 
     if (isRecord(parsed.value) && Array.isArray(parsed.value.traceEvents)) {
-      allEvents.push(...parsed.value.traceEvents);
+      for (const event of parsed.value.traceEvents) {
+        allEvents.push(event);
+      }
     }
   }
   return { events: allEvents, parseErrors };

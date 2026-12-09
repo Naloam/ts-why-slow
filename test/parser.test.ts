@@ -5,6 +5,19 @@ import { describe, expect, it } from "vitest";
 import { parseTraceDirectory } from "../src/parser.js";
 
 describe("parseTraceDirectory", () => {
+  it.each(["array", "wrapped"])("reads large compiler traces (%s)", (format) => {
+    const events = [
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "First" } },
+      ...Array.from({ length: 150_000 }, () => ({ name: "parseSourceFile", cat: "parse", dur: 1 })),
+      { name: "instantiateType", cat: "checkTypes", dur: 2000, args: { typeName: "Last" } },
+    ];
+    const json = JSON.stringify(format === "array" ? events : { traceEvents: events });
+
+    withTempTraceDir({ "trace.json": json }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir).map((entry) => entry.typeName)).toEqual(["First", "Last"]);
+    });
+  });
+
   it("parses trace events into timing entries", () => {
     const traceDir = path.resolve("fixtures/trace/basic");
     const entries = parseTraceDirectory(traceDir);
