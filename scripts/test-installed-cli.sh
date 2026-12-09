@@ -4,8 +4,15 @@ set -euo pipefail
 # Run from the repository root after building.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-package="$(npm pack --ignore-scripts --pack-destination "$tmp")"
-npm install --prefix "$tmp/install" --ignore-scripts --no-audit --no-fund "$tmp/$package"
+# npm versions can print lifecycle output alongside the package filename.
+npm pack --ignore-scripts --pack-destination "$tmp"
+shopt -s nullglob
+packages=("$tmp"/*.tgz)
+if (( ${#packages[@]} != 1 )); then
+  echo "Expected exactly one npm tarball in $tmp" >&2
+  exit 1
+fi
+npm install --prefix "$tmp/install" --ignore-scripts --no-audit --no-fund "${packages[0]}"
 bin="$tmp/install/node_modules/.bin/ts-why-slow"
 trace="$PWD/fixtures/trace/basic"
 
