@@ -44,7 +44,7 @@ Example output:
 ## CLI options
 
 - `--top <n>`: show top N records (default 10)
-- `--min-ms <n>`: ignore records below threshold in ms (default 1)
+- `--min-ms <n>`: ignore types whose total duration is below the threshold in ms (default 1)
 - `--format <table|json|md>`: output mode (default table)
 - `--output <file>`: write report to file
 - `--no-color`: disable color

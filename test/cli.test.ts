@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli.js";
+import type { AnalysisResult } from "../src/types.js";
 
 describe("runCli", () => {
   it("rejects invalid format values", () => {
@@ -25,6 +26,37 @@ describe("runCli", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr.trim()).toBe("--min-ms must be a non-negative number. Received: -1");
+  });
+
+  it("applies min-ms to each type's total, not individual events", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-min-ms-"));
+    try {
+      const events = [
+        ["FrequentType", 2000],
+        ["FrequentType", 3000],
+        ["RareType", 4000],
+        ["SlowestType", 6000],
+      ].map(([typeName, dur]) => ({
+        cat: "checkTypes", name: "instantiateType", dur, args: { typeName },
+      }));
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify(events));
+
+      const result = captureCli(() =>
+        runCli(["node", "ts-why-slow", dir, "--min-ms", "5", "--format", "json"]),
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe("");
+      const report: AnalysisResult = JSON.parse(result.stdout);
+      expect(report.top.map(({ typeName, durationMs, occurrences }) => [
+        typeName, durationMs, occurrences,
+      ])).toEqual([
+        ["SlowestType", 6, 1],
+        ["FrequentType", 5, 2],
+      ]);
+      expect(report.totalDurationMs).toBe(11);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("prints runtime failures without a stack trace", () => {

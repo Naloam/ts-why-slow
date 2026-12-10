@@ -45,7 +45,7 @@ npx ts-why-slow ./trace-output --format md --output ./slow-types-report.md
 ## CLI 参数
 
 - --top <n>: 展示前 n 项（默认 10）
-- --min-ms <n>: 过滤低于阈值的项（默认 1）
+- --min-ms <n>: 过滤累计耗时低于阈值（毫秒）的类型（默认 1）
 - --format <table|json|md>: 输出模式（默认 table）
 - --output <file>: 将报告写入文件
 - --no-color: 关闭彩色输出

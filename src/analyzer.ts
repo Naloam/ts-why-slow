@@ -9,10 +9,6 @@ export function analyzeSlowTypes(
   const peakEntryDurationByType = new Map<string, number>();
 
   for (const entry of entries) {
-    if (entry.durationMs < options.minMs) {
-      continue;
-    }
-
     const key = entry.typeName;
     const current = grouped.get(key);
     if (!current) {
@@ -47,7 +43,9 @@ export function analyzeSlowTypes(
     }
   }
 
-  const sorted = [...grouped.values()].sort((a, b) => b.durationMs - a.durationMs);
+  const sorted = [...grouped.values()]
+    .filter((record) => record.durationMs >= options.minMs)
+    .sort((a, b) => b.durationMs - a.durationMs);
   const top = sorted.slice(0, Math.max(1, options.top));
   const suggestions = createSuggestions(top, Math.min(8, options.top));
   const totalDurationMs = sorted.reduce((sum, item) => sum + item.durationMs, 0);
