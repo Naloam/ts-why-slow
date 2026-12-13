@@ -32,6 +32,13 @@ const CHECK_EVENT_NAME_PATTERNS = [/expression/i, /relation/i, /signature/i, /as
 const lineMapCache = new Map<string, number[]>();
 
 export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
+  return parseTraceDirectoryWithInputs(traceDir).entries;
+}
+
+export function parseTraceDirectoryWithInputs(traceDir: string): {
+  entries: ParsedTypeTiming[];
+  inputFiles: Set<string>;
+} {
   const resolvedTraceDir = path.resolve(traceDir);
   const stats = fs.statSync(resolvedTraceDir, { throwIfNoEntry: false });
   if (!stats || !stats.isDirectory()) {
@@ -48,8 +55,9 @@ export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
     throw new Error(`No JSON trace files found in ${traceDir}`);
   }
 
+  const inputFiles = new Set(jsonFiles.filter((file) => /^(trace|types)\.json$/i.test(path.basename(file))));
   const typeMap = loadTypesMap(jsonFiles);
-  const { events: allEvents, parseErrors } = loadTraceEvents(jsonFiles);
+  const { events: allEvents, parseErrors } = loadTraceEvents(jsonFiles, inputFiles);
 
   if (allEvents.length === 0) {
     if (parseErrors.length > 0) {
@@ -58,12 +66,16 @@ export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
     throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
   }
 
-  return allEvents
+  const entries = allEvents
     .map((event) => mapEventToTiming(event, typeMap, resolvedTraceDir))
     .filter((item): item is ParsedTypeTiming => item !== null);
+  return { entries, inputFiles };
 }
 
-function loadTraceEvents(jsonFiles: string[]): { events: unknown[]; parseErrors: Error[] } {
+function loadTraceEvents(
+  jsonFiles: string[],
+  inputFiles: Set<string>,
+): { events: unknown[]; parseErrors: Error[] } {
   const allEvents: unknown[] = [];
   const parseErrors: Error[] = [];
   const candidates = jsonFiles
@@ -74,6 +86,7 @@ function loadTraceEvents(jsonFiles: string[]): { events: unknown[]; parseErrors:
     const parsed = tryReadJsonFile(filePath);
     if (!parsed.value) {
       if (isTraceLikeFile(filePath) && parsed.error) {
+        inputFiles.add(filePath);
         parseErrors.push(parsed.error);
       }
       continue;
@@ -81,6 +94,7 @@ function loadTraceEvents(jsonFiles: string[]): { events: unknown[]; parseErrors:
 
     if (Array.isArray(parsed.value)) {
       if (parsed.value.some(isTraceEventLike)) {
+        inputFiles.add(filePath);
         for (const event of parsed.value) {
           allEvents.push(event);
         }
@@ -89,6 +103,7 @@ function loadTraceEvents(jsonFiles: string[]): { events: unknown[]; parseErrors:
     }
 
     if (isRecord(parsed.value) && Array.isArray(parsed.value.traceEvents)) {
+      inputFiles.add(filePath);
       for (const event of parsed.value.traceEvents) {
         allEvents.push(event);
       }

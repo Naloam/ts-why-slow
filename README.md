@@ -46,7 +46,7 @@ Example output:
 - `--top <n>`: show top N records (default 10)
 - `--min-ms <n>`: ignore types whose total duration is below the threshold in ms (default 1)
 - `--format <table|json|md>`: output mode (default table)
-- `--output <file>`: write report to file
+- `--output <file>`: write report to file without overwriting trace inputs
 - `--no-color`: disable color
 
 ## Performance Tips

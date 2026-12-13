@@ -27,3 +27,12 @@ for value in 1.5 10abc; do
   fi
   grep -Fq -- "--top must be a positive integer. Received: $value" "$tmp/err"
 done
+
+mkdir "$tmp/trace"
+cp "$trace/trace.json" "$tmp/trace/trace.json"
+if "$bin" "$tmp/trace" --format json --output "$tmp/trace/trace.json" > "$tmp/out" 2> "$tmp/err"; then
+  echo "Expected --output to reject the trace input" >&2
+  exit 1
+fi
+grep -Fq -- "Refusing to overwrite trace input" "$tmp/err"
+cmp "$trace/trace.json" "$tmp/trace/trace.json"

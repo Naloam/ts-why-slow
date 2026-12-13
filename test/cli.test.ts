@@ -69,6 +69,57 @@ describe("runCli", () => {
     expect(result.stderr).not.toContain("Node.js");
   });
 
+  it.each(["trace.json", "shard.json", "types.json", "hard-link", "symlink"])(
+    "keeps trace inputs intact when the output targets %s",
+    (target) => {
+      if (target === "symlink" && process.platform === "win32") return;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-output-"));
+      try {
+        const event = { cat: "checkTypes", name: "instantiateType", dur: 8000, args: { typeName: "Fixture" } };
+        const fixtures = new Map([
+          ["trace.json", JSON.stringify([event])],
+          ["shard.json", JSON.stringify({ traceEvents: [event] })],
+          ["types.json", JSON.stringify([{ id: 1, display: "Fixture" }])],
+        ]);
+        for (const [name, content] of fixtures) fs.writeFileSync(path.join(dir, name), content);
+        const outputPath = path.join(dir, target);
+        if (target === "hard-link") fs.linkSync(path.join(dir, "trace.json"), outputPath);
+        if (target === "symlink") fs.symlinkSync("trace.json", outputPath);
+
+        const report = captureCli(() =>
+          runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", outputPath]),
+        );
+        expect(report.exitCode).toBe(1);
+        expect(report.stderr).toContain("Refusing to overwrite trace input");
+        expect(report.stdout).toBe("");
+        for (const [name, content] of fixtures) {
+          expect(fs.readFileSync(path.join(dir, name), "utf8")).toBe(content);
+        }
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("allows replacing a previously generated JSON report in the trace directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-repeat-report-"));
+    try {
+      const trace = JSON.stringify([{
+        cat: "checkTypes", name: "instantiateType", dur: 8000, args: { typeName: "Fixture" },
+      }]);
+      fs.writeFileSync(path.join(dir, "trace.json"), trace);
+      const outputPath = path.join(dir, "report.json");
+      const args = ["node", "ts-why-slow", dir, "--format", "json", "--output", outputPath];
+      expect(captureCli(() => runCli(args)).exitCode).toBe(0);
+      expect(captureCli(() => runCli([...args, "--min-ms", "9"])).exitCode).toBe(0);
+      const report: AnalysisResult = JSON.parse(fs.readFileSync(outputPath, "utf8"));
+      expect(report.top).toEqual([]);
+      expect(fs.readFileSync(path.join(dir, "trace.json"), "utf8")).toBe(trace);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writes file output without ansi escape codes", () => {
     const outputPath = path.join(os.tmpdir(), `ts-why-slow-${process.pid}-${Date.now()}.txt`);
 

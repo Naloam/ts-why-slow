@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Command } from "commander";
-import { parseTraceDirectory } from "./parser.js";
+import { parseTraceDirectoryWithInputs } from "./parser.js";
 import { analyzeSlowTypes } from "./analyzer.js";
 import { renderOutput, type OutputFormat } from "./output.js";
 
@@ -45,17 +45,36 @@ function executeCli(traceDir: string, options: CliOptions): void {
   const minMs = parseNonNegativeNumber(options.minMs, "--min-ms");
   const format = normalizeFormat(options.format);
 
-  const entries = parseTraceDirectory(traceDir);
+  const { entries, inputFiles } = parseTraceDirectoryWithInputs(traceDir);
   const result = analyzeSlowTypes(entries, { top, minMs });
   const output = renderOutput(result, format, options.output ? false : options.color);
 
   if (options.output) {
+    assertOutputIsNotAnInput(options.output, inputFiles);
     fs.writeFileSync(options.output, `${output}\n`, "utf8");
     process.stdout.write(`Report written to ${options.output}\n`);
     return;
   }
 
   process.stdout.write(`${output}\n`);
+}
+
+function assertOutputIsNotAnInput(outputPath: string, inputFiles: Set<string>): void {
+  const outputStat = fs.statSync(outputPath, { bigint: true, throwIfNoEntry: false });
+  if (!outputStat) {
+    return;
+  }
+
+  const resolvedOutput = fs.realpathSync(outputPath);
+  for (const inputPath of inputFiles) {
+    const inputStat = fs.statSync(inputPath, { bigint: true });
+    const sameFile =
+      (outputStat.ino !== 0n && outputStat.ino === inputStat.ino && outputStat.dev === inputStat.dev) ||
+      resolvedOutput === fs.realpathSync(inputPath);
+    if (sameFile) {
+      throw new Error(`Refusing to overwrite trace input: ${inputPath} (output: ${outputPath})`);
+    }
+  }
 }
 
 function parsePositiveInt(raw: string, optionName: string): number {
