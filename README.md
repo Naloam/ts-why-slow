@@ -41,6 +41,8 @@ Example output:
   - DeepPartial<AppConfig>: this recursive type is known to be slow, use a bounded version
 ```
 
+For project references, run `tsc -b --generateTrace ./trace-output`. The CLI pairs each numbered trace with its own type map before combining timings.
+
 ## CLI options
 
 - `--top <n>`: show top N records (default 10)

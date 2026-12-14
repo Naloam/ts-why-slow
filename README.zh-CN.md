@@ -42,6 +42,8 @@ npx ts-why-slow ./trace-output --format md --output ./slow-types-report.md
 - Hits: 出现次数（用于判断是否是高频慢点）
 - Heat: 直观热度条
 
+使用项目引用时，可运行 `tsc -b --generateTrace ./trace-output`。CLI 会先用各编号 trace 对应的类型映射解析，再汇总耗时。
+
 ## CLI 参数
 
 - --top <n>: 展示前 n 项（默认 10）

@@ -29,6 +29,10 @@ const EXCLUDED_CATEGORIES = new Set(["__metadata", "program", "parse", "bind", "
 const EXCLUDED_EVENT_NAME_PATTERNS = [/sourcefile/i, /program/i];
 const CHECK_EVENT_NAME_PATTERNS = [/expression/i, /relation/i, /signature/i, /assign/i, /instantiat/i, /type/i];
 
+const NUMBERED_TRACE = /^trace\.(\d+(?:-\d+)?)\.json$/i;
+const TYPE_MAP_FILE = /^types(?:\.\d+(?:-\d+)?)?\.json$/i;
+const COMPILER_TRACE_METADATA = "legend.json";
+
 const lineMapCache = new Map<string, number[]>();
 
 export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
@@ -55,32 +59,22 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
     throw new Error(`No JSON trace files found in ${traceDir}`);
   }
 
-  const inputFiles = new Set(jsonFiles.filter((file) => /^(trace|types)\.json$/i.test(path.basename(file))));
-  const typeMap = loadTypesMap(jsonFiles);
-  const { events: allEvents, parseErrors } = loadTraceEvents(jsonFiles, inputFiles);
-
-  if (allEvents.length === 0) {
-    if (parseErrors.length > 0) {
-      throw parseErrors[0];
-    }
-    throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
-  }
-
-  const entries = allEvents
-    .map((event) => mapEventToTiming(event, typeMap, resolvedTraceDir))
-    .filter((item): item is ParsedTypeTiming => item !== null);
-  return { entries, inputFiles };
-}
-
-function loadTraceEvents(
-  jsonFiles: string[],
-  inputFiles: Set<string>,
-): { events: unknown[]; parseErrors: Error[] } {
-  const allEvents: unknown[] = [];
+  const inputFiles = new Set(jsonFiles.filter((file) => {
+    const name = path.basename(file).toLowerCase();
+    return name === "trace.json" || NUMBERED_TRACE.test(name) ||
+      TYPE_MAP_FILE.test(name) || name === COMPILER_TRACE_METADATA;
+  }));
+  const filesByName = new Map(jsonFiles.map((file) => [path.basename(file).toLowerCase(), file]));
+  const defaultTypesFile = filesByName.get("types.json");
+  const defaultTypes = loadTypesMap(defaultTypesFile);
+  const entries: ParsedTypeTiming[] = [];
   const parseErrors: Error[] = [];
-  const candidates = jsonFiles
-    .filter((filePath) => path.basename(filePath).toLowerCase() !== "types.json")
-    .sort(compareTraceFiles);
+  let sawEvents = false;
+
+  const candidates = jsonFiles.filter((file) => {
+    const name = path.basename(file);
+    return !TYPE_MAP_FILE.test(name) && name.toLowerCase() !== COMPILER_TRACE_METADATA;
+  }).sort(compareTraceFiles);
 
   for (const filePath of candidates) {
     const parsed = tryReadJsonFile(filePath);
@@ -92,32 +86,39 @@ function loadTraceEvents(
       continue;
     }
 
-    if (Array.isArray(parsed.value)) {
-      if (parsed.value.some(isTraceEventLike)) {
-        inputFiles.add(filePath);
-        for (const event of parsed.value) {
-          allEvents.push(event);
-        }
-      }
+    let events: unknown[];
+    if (Array.isArray(parsed.value) && parsed.value.some(isTraceEventLike)) {
+      events = parsed.value;
+    } else if (isRecord(parsed.value) && Array.isArray(parsed.value.traceEvents)) {
+      events = parsed.value.traceEvents;
+    } else {
       continue;
     }
 
-    if (isRecord(parsed.value) && Array.isArray(parsed.value.traceEvents)) {
-      inputFiles.add(filePath);
-      for (const event of parsed.value.traceEvents) {
-        allEvents.push(event);
-      }
+    inputFiles.add(filePath);
+    if (events.length === 0) continue;
+    sawEvents = true;
+
+    // Each build project starts its own compiler type ID space.
+    const suffix = NUMBERED_TRACE.exec(path.basename(filePath))?.[1];
+    const typeMap = suffix ? loadTypesMap(filesByName.get(`types.${suffix}.json`)) : defaultTypes;
+    for (const event of events) {
+      const entry = mapEventToTiming(event, typeMap, resolvedTraceDir);
+      if (entry) entries.push(entry);
     }
   }
-  return { events: allEvents, parseErrors };
+
+  if (!sawEvents) {
+    if (parseErrors.length > 0) throw parseErrors[0];
+    throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
+  }
+
+  return { entries, inputFiles };
 }
 
-function loadTypesMap(jsonFiles: string[]): Map<number, TypeInfo> {
+function loadTypesMap(typesFile: string | undefined): Map<number, TypeInfo> {
   const typeMap = new Map<number, TypeInfo>();
-  const typesFile = jsonFiles.find((filePath) => path.basename(filePath).toLowerCase() === "types.json");
-  if (!typesFile) {
-    return typeMap;
-  }
+  if (!typesFile) return typeMap;
 
   const parsed = tryReadJsonFile(typesFile);
   if (!Array.isArray(parsed.value)) {

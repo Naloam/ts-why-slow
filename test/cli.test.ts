@@ -69,7 +69,7 @@ describe("runCli", () => {
     expect(result.stderr).not.toContain("Node.js");
   });
 
-  it.each(["trace.json", "shard.json", "types.json", "hard-link", "symlink"])(
+  it.each(["trace.json", "shard.json", "types.json", "types.17-1.json", "legend.json", "hard-link", "symlink"])(
     "keeps trace inputs intact when the output targets %s",
     (target) => {
       if (target === "symlink" && process.platform === "win32") return;
@@ -80,6 +80,8 @@ describe("runCli", () => {
           ["trace.json", JSON.stringify([event])],
           ["shard.json", JSON.stringify({ traceEvents: [event] })],
           ["types.json", JSON.stringify([{ id: 1, display: "Fixture" }])],
+          ["types.17-1.json", JSON.stringify([{ id: 1, display: "BuildFixture" }])],
+          ["legend.json", "[]"],
         ]);
         for (const [name, content] of fixtures) fs.writeFileSync(path.join(dir, name), content);
         const outputPath = path.join(dir, target);

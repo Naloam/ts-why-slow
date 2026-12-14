@@ -36,6 +36,29 @@ describe("parseTraceDirectory", () => {
     expect(entries[0]?.durationMs).toBe(5000);
   });
 
+  it("resolves compiler build shards using only each matching type map", () => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeId: 42 } },
+    ]);
+    const types = (display: string) => JSON.stringify([{ id: 42, display }]);
+    withTempTraceDir(
+      {
+        "trace.json": trace,
+        "types.json": types("Standalone"),
+        "trace.17-1.json": trace,
+        "types.17-1.json": types("BuildA"),
+        "trace.17-2.json": JSON.stringify({ traceEvents: JSON.parse(trace) }),
+        "types.17-2.json": types("BuildB"),
+        "trace.17-3.json": trace,
+      },
+      (traceDir) => {
+        expect(parseTraceDirectory(traceDir).map((entry) => entry.typeName)).toEqual([
+          "Standalone", "BuildA", "BuildB", "<anonymous type>",
+        ]);
+      },
+    );
+  });
+
   it("infers line number from file path and position", () => {
     const traceDir = path.resolve("fixtures/trace/id-map");
     const entries = parseTraceDirectory(traceDir);
