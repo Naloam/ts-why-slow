@@ -50,8 +50,10 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
   }
 
   const jsonFiles = fs
-    .readdirSync(resolvedTraceDir)
-    .filter((entry) => entry.endsWith(".json"))
+    .readdirSync(resolvedTraceDir, { withFileTypes: true })
+    .filter((entry) => entry.name.endsWith(".json") &&
+      (entry.isFile() || (entry.isSymbolicLink() && isReadableFile(path.join(resolvedTraceDir, entry.name)))))
+    .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right))
     .map((entry) => path.join(resolvedTraceDir, entry));
 

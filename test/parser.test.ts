@@ -68,6 +68,17 @@ describe("parseTraceDirectory", () => {
     expect(checkExpression?.line).toBe(2);
   });
 
+  it("ignores directories with JSON names in a trace folder", () => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } },
+    ]);
+    withTempTraceDir({ "trace.json": trace }, (traceDir) => {
+      fs.mkdirSync(path.join(traceDir, "exports.json"));
+      fs.mkdirSync(path.join(traceDir, "types.json"));
+      expect(parseTraceDirectory(traceDir).map((entry) => entry.typeName)).toEqual(["ValidType"]);
+    });
+  });
+
   it("ignores malformed non-trace json files", () => {
     const traceDir = path.resolve("fixtures/trace/id-map");
     const entries = parseTraceDirectory(traceDir);
