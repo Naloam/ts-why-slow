@@ -103,6 +103,26 @@ describe("runCli", () => {
     },
   );
 
+  it("does not replace a report when any compiler trace shard is malformed", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-partial-"));
+    try {
+      const event = { cat: "checkTypes", name: "instantiateType", dur: 8000, args: { typeName: "Fixture" } };
+      fs.writeFileSync(path.join(dir, "trace.17-1.json"), JSON.stringify([event]));
+      fs.writeFileSync(path.join(dir, "trace.17-2.json"), "{");
+      const outputPath = path.join(dir, "report.json");
+      fs.writeFileSync(outputPath, JSON.stringify({ previous: true }));
+      const result = captureCli(() =>
+        runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", outputPath]),
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toMatch(/Failed to parse .*trace\.17-2\.json/);
+      expect(result.stdout).toBe("");
+      expect(fs.readFileSync(outputPath, "utf8")).toBe(JSON.stringify({ previous: true }));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("allows replacing a previously generated JSON report in the trace directory", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-repeat-report-"));
     try {

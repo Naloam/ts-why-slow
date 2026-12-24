@@ -82,6 +82,11 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
     const parsed = tryReadJsonFile(filePath);
     if (!parsed.value) {
       if (isTraceLikeFile(filePath) && parsed.error) {
+        // A damaged compiler shard must not silently disappear from aggregate timings.
+        const name = path.basename(filePath).toLowerCase();
+        if (name === "trace.json" || NUMBERED_TRACE.test(name)) {
+          throw parsed.error;
+        }
         inputFiles.add(filePath);
         parseErrors.push(parsed.error);
       }

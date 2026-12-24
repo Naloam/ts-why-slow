@@ -134,6 +134,18 @@ describe("parseTraceDirectory", () => {
     );
   });
 
+  it.each(["trace.json", "trace.17-2.json"])("rejects malformed %s instead of reporting partial timings", (name) => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } },
+    ]);
+    withTempTraceDir(
+      { "trace.17-1.json": trace, [name]: "{" },
+      (traceDir) => {
+        expect(() => parseTraceDirectory(traceDir)).toThrow(`Failed to parse ${path.join(traceDir, name)}:`);
+      },
+    );
+  });
+
   it("throws a parse error when all trace files are malformed", () => {
     withTempTraceDir(
       {
