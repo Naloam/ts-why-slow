@@ -79,28 +79,31 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
   }).sort(compareTraceFiles);
 
   for (const filePath of candidates) {
+    const name = path.basename(filePath).toLowerCase();
+    const isCompilerTrace = name === "trace.json" || NUMBERED_TRACE.test(name);
     const parsed = tryReadJsonFile(filePath);
-    if (!parsed.value) {
-      if (isTraceLikeFile(filePath) && parsed.error) {
-        // A damaged compiler shard must not silently disappear from aggregate timings.
-        const name = path.basename(filePath).toLowerCase();
-        if (name === "trace.json" || NUMBERED_TRACE.test(name)) {
-          throw parsed.error;
-        }
+    if (parsed.error) {
+      // A damaged compiler shard must not silently disappear from aggregate timings.
+      if (isCompilerTrace) throw parsed.error;
+      if (isTraceLikeFile(filePath)) {
         inputFiles.add(filePath);
         parseErrors.push(parsed.error);
       }
       continue;
     }
 
-    let events: unknown[];
-    if (Array.isArray(parsed.value) && parsed.value.some(isTraceEventLike)) {
+    let events: unknown[] | undefined;
+    if (Array.isArray(parsed.value) && (isCompilerTrace || parsed.value.some(isTraceEventLike))) {
       events = parsed.value;
     } else if (isRecord(parsed.value) && Array.isArray(parsed.value.traceEvents)) {
       events = parsed.value.traceEvents;
-    } else {
-      continue;
     }
+
+    // Empty compiler shards are valid, but a different JSON structure is not a trace.
+    if (isCompilerTrace && (!events || (events.length > 0 && !events.some(isTraceEventLike)))) {
+      throw new Error(`Invalid trace structure in ${filePath}: expected an array of trace events or a traceEvents array.`);
+    }
+    if (!events) continue;
 
     inputFiles.add(filePath);
     if (events.length === 0) continue;

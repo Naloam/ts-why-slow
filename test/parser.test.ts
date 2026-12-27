@@ -146,6 +146,34 @@ describe("parseTraceDirectory", () => {
     );
   });
 
+  it.each([
+    "null", "false", "0", '""', "{}", '{"traceEvents":{}}', "[{}]", '{"traceEvents":[null]}',
+  ])("rejects compiler trace shards with an invalid event structure: %s", (invalidTrace) => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } },
+    ]);
+    for (const name of ["trace.json", "trace.17-2.json"]) {
+      withTempTraceDir({ "trace.17-1.json": trace, [name]: invalidTrace }, (traceDir) => {
+        expect(() => parseTraceDirectory(traceDir)).toThrow(`Invalid trace structure in ${path.join(traceDir, name)}:`);
+      });
+    }
+  });
+
+  it("allows empty compiler shards and unrelated JSON alongside valid events", () => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } },
+    ]);
+    withTempTraceDir({
+      "trace.json": "[]",
+      "trace.17-1.json": trace,
+      "trace.17-2.json": '{"traceEvents":[]}',
+      "report.json": '{"top":[]}',
+      "trace-notes.json": '{"notes":"not a compiler shard"}',
+    }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir).map((entry) => entry.typeName)).toEqual(["ValidType"]);
+    });
+  });
+
   it("throws a parse error when all trace files are malformed", () => {
     withTempTraceDir(
       {
