@@ -32,3 +32,9 @@ jobs:
 
       - name: Test npm-installed CLI
         run: bash scripts/test-installed-cli.sh
+
+      - name: Generate and analyze a real compiler trace
+        run: |
+          npm run trace-example
+          node dist/cli.js ./trace-output --min-ms 0 --format json > "$RUNNER_TEMP/trace-report.json"
+          node -e 'const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (!Array.isArray(r.top) || !Array.isArray(r.suggestions) || !Number.isFinite(r.totalDurationMs) || r.totalDurationMs < 0) process.exit(1)' "$RUNNER_TEMP/trace-report.json"

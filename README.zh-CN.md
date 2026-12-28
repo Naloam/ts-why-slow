@@ -67,6 +67,13 @@ npm run build
 npm run prepublishOnly
 ```
 
+使用仓库自身的 TypeScript 配置生成真实编译器 trace，不输出编译产物：
+
+```bash
+npm run trace-example
+node dist/cli.js ./trace-output --format json
+```
+
 ## 限制
 
 - 不同 TypeScript 版本的 trace 字段可能有差异。

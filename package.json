@@ -10,7 +10,7 @@
     "lint": "tsc --noEmit",
     "prepare": "npm run build",
     "prepublishOnly": "npm run lint && npm test && npm run build",
-    "trace-example": "tsc --generateTrace ./trace-output -p ./fixtures/tsconfig.json"
+    "trace-example": "tsc --generateTrace ./trace-output --noEmit -p ./tsconfig.json"
   },
   "keywords": [
     "typescript",

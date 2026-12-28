@@ -66,6 +66,13 @@ npm run build
 npm run prepublishOnly
 ```
 
+Generate a real compiler trace for this repository without emitting compiled files:
+
+```bash
+npm run trace-example
+node dist/cli.js ./trace-output --format json
+```
+
 ## Limitations
 
 - Trace schema can vary by TypeScript version.
