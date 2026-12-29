@@ -77,5 +77,22 @@ describe("renderOutput", () => {
     expect(output).toContain("# ts-why-slow report");
     expect(output).toContain("| # | Type | Location | Duration | Share | Hits |");
     expect(output).toContain("## Suggestions");
+    expect(output).toContain("DeepPartial&lt;AppConfig&gt;");
+
+  });
+  it("keeps trace text literal inside Markdown table cells and suggestions", () => {
+    const typeName = "Box<A & B | C> *x* _y_ `z` [link] ~x~";
+    const file = "C:\\src\\a|b.ts";
+    const advice = "keep <T> &amp; \r\n [x](y)";
+    const result = {
+      top: [{ typeName, durationMs: 10, location: { file, line: 3 }, occurrences: 1, rawKinds: [] }],
+      suggestions: [{ typeName, reason: "fixture", advice }],
+      totalDurationMs: 10,
+    };
+    const md = renderOutput(result, "md", false);
+    const escapedName = "Box&lt;A &amp; B &#124; C&gt; &#42;x&#42; &#95;y&#95; &#96;z&#96; &#91;link&#93; &#126;x&#126;";
+    expect(md).toContain(`| 1 | ${escapedName} | C:&#92;src&#92;a&#124;b.ts:3 | 10ms | 100.0% | 1 |`);
+    expect(md).toContain(`- **${escapedName}**: keep &lt;T&gt; &amp;amp;   &#91;x&#93;(y)`);
+    expect(JSON.parse(renderOutput(result, "json", false))).toEqual(result);
   });
 });

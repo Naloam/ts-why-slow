@@ -112,7 +112,16 @@ function renderMarkdown(result: AnalysisResult): string {
 }
 
 function escapeMd(input: string): string {
-  return input.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  // Trace labels are literal text, not Markdown or HTML. Entities also keep
+  // pipe and backslash combinations from changing the GFM table structure.
+  return input
+    .replace(/\r\n|[\r\n]/g, " ")
+    .replace(/[&<>\\|*_\[\]`~]/g, (char) => {
+      if (char === "&") return "&amp;";
+      if (char === "<") return "&lt;";
+      if (char === ">") return "&gt;";
+      return `&#${char.charCodeAt(0)};`;
+    });
 }
 
 function heatBar(ms: number, maxMs: number): string {
