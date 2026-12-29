@@ -59,6 +59,33 @@ describe("parseTraceDirectory", () => {
     );
   });
 
+  it.each([
+    ["trace.json", "types.json", "{"],
+    ["trace.17-1.json", "types.17-1.json", "{"],
+    ["trace.json", "types.json", "{}"],
+    ["trace.17-1.json", "types.17-1.json", "[null, {}]"],
+  ])("reports corrupted type map %s / %s (%s)", (traceName, mapName, mapContents) => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeId: 42 } },
+    ]);
+    withTempTraceDir({ [traceName]: trace, [mapName]: mapContents }, (traceDir) => {
+      expect(() => parseTraceDirectory(traceDir)).toThrow(path.join(traceDir, mapName));
+    });
+  });
+
+  it("does not load an unrelated default type map for numbered traces", () => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeId: 42 } },
+    ]);
+    withTempTraceDir({
+      "trace.17-1.json": trace,
+      "types.17-1.json": JSON.stringify([{ id: 42, display: "BuildA" }]),
+      "types.json": "{",
+    }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir).map((entry) => entry.typeName)).toEqual(["BuildA"]);
+    });
+  });
+
   it("infers line number from file path and position", () => {
     const traceDir = path.resolve("fixtures/trace/id-map");
     const entries = parseTraceDirectory(traceDir);

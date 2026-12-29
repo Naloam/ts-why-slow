@@ -68,7 +68,7 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
   }));
   const filesByName = new Map(jsonFiles.map((file) => [path.basename(file).toLowerCase(), file]));
   const defaultTypesFile = filesByName.get("types.json");
-  const defaultTypes = loadTypesMap(defaultTypesFile);
+  let defaultTypes: Map<number, TypeInfo> | undefined;
   const entries: ParsedTypeTiming[] = [];
   const parseErrors: Error[] = [];
   let sawEvents = false;
@@ -111,7 +111,9 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
 
     // Each build project starts its own compiler type ID space.
     const suffix = NUMBERED_TRACE.exec(path.basename(filePath))?.[1];
-    const typeMap = suffix ? loadTypesMap(filesByName.get(`types.${suffix}.json`)) : defaultTypes;
+    const typeMap = suffix
+      ? loadTypesMap(filesByName.get(`types.${suffix}.json`))
+      : (defaultTypes ??= loadTypesMap(defaultTypesFile));
     for (const event of events) {
       const entry = mapEventToTiming(event, typeMap, resolvedTraceDir);
       if (entry) entries.push(entry);
@@ -131,8 +133,9 @@ function loadTypesMap(typesFile: string | undefined): Map<number, TypeInfo> {
   if (!typesFile) return typeMap;
 
   const parsed = tryReadJsonFile(typesFile);
+  if (parsed.error) throw parsed.error;
   if (!Array.isArray(parsed.value)) {
-    return typeMap;
+    throw new Error(`Invalid type map structure in ${typesFile}: expected an array of type records.`);
   }
 
   for (const item of parsed.value) {
@@ -153,6 +156,9 @@ function loadTypesMap(typesFile: string | undefined): Map<number, TypeInfo> {
     });
   }
 
+  if (parsed.value.length > 0 && typeMap.size === 0) {
+    throw new Error(`Invalid type map structure in ${typesFile}: no type records with numeric IDs.`);
+  }
   return typeMap;
 }
 

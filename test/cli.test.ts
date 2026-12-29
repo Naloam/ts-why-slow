@@ -123,6 +123,26 @@ describe("runCli", () => {
     }
   });
 
+  it("does not overwrite an existing report when the matching type map is corrupt", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-type-map-"));
+    try {
+      const event = { cat: "checkTypes", name: "instantiateType", dur: 8000, args: { typeId: 42 } };
+      fs.writeFileSync(path.join(dir, "trace.17-1.json"), JSON.stringify([event]));
+      fs.writeFileSync(path.join(dir, "types.17-1.json"), "{");
+      const outputPath = path.join(dir, "report.json");
+      fs.writeFileSync(outputPath, "previous report");
+      const result = captureCli(() =>
+        runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", outputPath]),
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(path.join(dir, "types.17-1.json"));
+      expect(result.stdout).toBe("");
+      expect(fs.readFileSync(outputPath, "utf8")).toBe("previous report");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("allows replacing a previously generated JSON report in the trace directory", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-repeat-report-"));
     try {
