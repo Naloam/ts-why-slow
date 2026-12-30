@@ -131,6 +131,11 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
     throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
   }
 
+  // A source file successfully read for line inference is an input too.
+  // Even if its requested offset was invalid, report output must not overwrite it.
+  for (const [file, lineMap] of lineMapCache) {
+    if (lineMap) inputFiles.add(file);
+  }
   return { entries, inputFiles };
 }
 

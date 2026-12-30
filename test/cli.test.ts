@@ -103,6 +103,61 @@ describe("runCli", () => {
     },
   );
 
+  it.each(["absolute", "relative", "hard-link", "symlink", "out-of-range"])(
+    "keeps source files read for line inference intact when output targets %s",
+    (target) => {
+      if (target === "symlink" && process.platform === "win32") return;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-source-output-"));
+      try {
+        const traceDir = path.join(dir, "trace");
+        fs.mkdirSync(traceDir);
+        const source = path.join(dir, "sample.ts");
+        const content = "type A = string;\r\ntype B = A;";
+        fs.writeFileSync(source, content);
+        const event = { cat: "check", name: "checkExpression", dur: 8000, args: {
+          typeName: "Fixture",
+          path: target === "relative" ? "sample.ts" : source,
+          pos: target === "out-of-range" ? content.length + 1 : content.indexOf("type B"),
+        } };
+        fs.writeFileSync(path.join(traceDir, "trace.json"), JSON.stringify([event]));
+        const outputPath = target === "hard-link" || target === "symlink"
+          ? path.join(dir, "report.json") : source;
+        if (target === "hard-link") fs.linkSync(source, outputPath);
+        if (target === "symlink") fs.symlinkSync(source, outputPath);
+
+        const report = captureCli(() =>
+          runCli(["node", "ts-why-slow", traceDir, "--format", "json", "--output", outputPath]),
+        );
+        expect(report.exitCode).toBe(1);
+        expect(report.stderr).toContain("Refusing to overwrite trace input");
+        expect(report.stdout).toBe("");
+        expect(fs.readFileSync(source, "utf8")).toBe(content);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("allows writing reports when source files are missing and when unrelated reports already exist", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-missing-source-"));
+    try {
+      const missingSource = path.join(dir, "not-present.ts");
+      const event = { cat: "check", name: "checkExpression", dur: 8000,
+        args: { typeName: "Fixture", path: missingSource, pos: 0 } };
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([event]));
+      const outputPath = path.join(dir, "report.txt");
+      fs.writeFileSync(outputPath, "old report");
+      const report = captureCli(() =>
+        runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", outputPath]),
+      );
+      expect(report.exitCode).toBe(0);
+      expect(JSON.parse(fs.readFileSync(outputPath, "utf8")).top[0].typeName).toBe("Fixture");
+      expect(fs.existsSync(missingSource)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.each([["{", "Failed to parse"], ["{}", "Invalid trace structure in"]])("does not replace a report for a malformed compiler trace shard (%s)", (contents, message) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-partial-"));
     try {
