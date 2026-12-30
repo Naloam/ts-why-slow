@@ -7,7 +7,7 @@ Find the slowest TypeScript types from `tsc --generateTrace` output.
 ## Why
 `tsc --generateTrace` gives low-level JSON events. This project converts those events into actionable insights:
 - top slow types
-- source location hints
+- source location hints (compiler-compatible UTF-8 and BOM-marked UTF-8/UTF-16 sources)
 - optimization suggestions
 - type id to readable type name mapping via `types.json`
 

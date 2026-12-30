@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import ts from "typescript";
 import { parseTraceDirectory } from "../src/parser.js";
 
 describe("parseTraceDirectory", () => {
@@ -105,6 +106,32 @@ describe("parseTraceDirectory", () => {
       expect(parseTraceDirectory(traceDir)[0]?.line).toBe(3);
     });
   });
+
+  it.each(["utf8", "utf8-bom", "utf16le-bom", "utf16be-bom", "utf8-double-bom"])(
+    "matches compiler offsets for %s source encoding",
+    (encoding) => {
+      const text = "const x = '🙂';\r\nconst y = 2;\u2028const z = 3;\n";
+      const utf8 = Buffer.from(text, "utf8");
+      const utf16 = Buffer.from(text, "utf16le");
+      const bytes = encoding === "utf8" ? utf8
+        : encoding === "utf8-bom" ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), utf8])
+        : encoding === "utf8-double-bom" ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf]), utf8])
+        : encoding === "utf16le-bom" ? Buffer.concat([Buffer.from([0xff, 0xfe]), utf16])
+        : Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(utf16).swap16()]);
+      withTempTraceDir({ "encoded-source.ts": bytes }, (traceDir) => {
+        const file = path.join(traceDir, "encoded-source.ts");
+        const compilerText = ts.sys.readFile(file)!;
+        const sf = ts.createSourceFile(file, compilerText, ts.ScriptTarget.Latest, true);
+        const positions = Array.from({ length: compilerText.length + 2 }, (_, i) => i);
+        fs.writeFileSync(path.join(traceDir, "trace.json"), JSON.stringify(positions.map(pos => ({
+          name: "checkExpression", cat: "check", dur: 1000, args: { path: "encoded-source.ts", pos },
+        }))));
+        const expected = positions.map(pos => pos > compilerText.length
+          ? undefined : ts.getLineAndCharacterOfPosition(sf, pos).line + 1);
+        expect(parseTraceDirectory(traceDir).map(entry => entry.line)).toEqual(expected);
+      });
+    },
+  );
 
   it("does not reuse stale source offsets across separate trace parses", () => {
     const trace = JSON.stringify([
@@ -254,14 +281,14 @@ describe("parseTraceDirectory", () => {
   });
 });
 
-function withTempTraceDir(files: Record<string, string>, run: (traceDir: string) => void): void {
+function withTempTraceDir(files: Record<string, string | Buffer>, run: (traceDir: string) => void): void {
   const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-"));
 
   try {
     for (const [relativePath, contents] of Object.entries(files)) {
       const filePath = path.join(traceDir, relativePath);
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, contents, "utf8");
+      fs.writeFileSync(filePath, contents);
     }
 
     run(traceDir);

@@ -9,7 +9,7 @@ English docs: [README.md](README.md)
 TypeScript 大项目性能瓶颈常常来自复杂类型系统，但原始 trace 不易读。
 ts-why-slow 会把原始 JSON 转成可执行结论：
 - 最慢类型 Top 列表
-- 对应位置线索（文件/行号，若可解析）
+- 对应位置线索（文件/行号，若可解析；支持 UTF-8 和带 BOM 的 UTF-8/UTF-16 源码）
 - 可直接落地的优化建议
 - 通过 types.json 做 type id 到可读类型名映射
 

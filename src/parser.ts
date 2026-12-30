@@ -330,6 +330,21 @@ function inferLineFromPos(file: string | undefined, pos: number | undefined, lin
   return high + 1;
 }
 
+// The TypeScript compiler removes a leading BOM when reading a source file;
+// trace positions are UTF-16 code-unit offsets in that decoded text, not raw bytes.
+function readCompilerSource(file: string): string {
+  const bytes = fs.readFileSync(file);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const body = bytes.subarray(2, bytes.length - bytes.length % 2);
+    return body.swap16().toString("utf16le");
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.toString("utf16le", 2);
+  }
+  const hasUtf8Bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  return bytes.toString("utf8", hasUtf8Bom ? 3 : 0);
+}
+
 function getLineMap(file: string, lineMapCache: LineMapCache): SourceLineMap | undefined {
   if (lineMapCache.has(file)) {
     return lineMapCache.get(file);
@@ -338,7 +353,7 @@ function getLineMap(file: string, lineMapCache: LineMapCache): SourceLineMap | u
   let lineMap: SourceLineMap | undefined;
   try {
     if (fs.statSync(file).isFile()) {
-      const text = fs.readFileSync(file, "utf8");
+      const text = readCompilerSource(file);
       const starts = [0];
       for (let i = 0; i < text.length; i += 1) {
         const code = text.charCodeAt(i);
