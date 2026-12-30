@@ -33,7 +33,12 @@ const NUMBERED_TRACE = /^trace\.(\d+(?:-\d+)?)\.json$/i;
 const TYPE_MAP_FILE = /^types(?:\.\d+(?:-\d+)?)?\.json$/i;
 const COMPILER_TRACE_METADATA = "legend.json";
 
-const lineMapCache = new Map<string, number[]>();
+interface SourceLineMap {
+  starts: number[];
+  length: number;
+}
+
+type LineMapCache = Map<string, SourceLineMap | undefined>;
 
 export function parseTraceDirectory(traceDir: string): ParsedTypeTiming[] {
   return parseTraceDirectoryWithInputs(traceDir).entries;
@@ -70,6 +75,7 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
   const defaultTypesFile = filesByName.get("types.json");
   let defaultTypes: Map<number, TypeInfo> | undefined;
   const entries: ParsedTypeTiming[] = [];
+  const lineMapCache: LineMapCache = new Map();
   const parseErrors: Error[] = [];
   let sawEvents = false;
 
@@ -115,7 +121,7 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
       ? loadTypesMap(filesByName.get(`types.${suffix}.json`))
       : (defaultTypes ??= loadTypesMap(defaultTypesFile));
     for (const event of events) {
-      const entry = mapEventToTiming(event, typeMap, resolvedTraceDir);
+      const entry = mapEventToTiming(event, typeMap, resolvedTraceDir, lineMapCache);
       if (entry) entries.push(entry);
     }
   }
@@ -176,6 +182,7 @@ function mapEventToTiming(
   event: unknown,
   typeMap: Map<number, TypeInfo>,
   traceDir: string,
+  lineMapCache: LineMapCache,
 ): ParsedTypeTiming | null {
   if (!isRecord(event)) {
     return null;
@@ -202,7 +209,7 @@ function mapEventToTiming(
     extractTypeNameFromTypeIds(name, args, typeMap) ??
     inferTypeFromName(name) ??
     "<anonymous type>";
-  const location = extractLocation(args, traceDir);
+  const location = extractLocation(args, traceDir, lineMapCache);
 
   return {
     typeName,
@@ -257,7 +264,7 @@ function extractTypeName(args: Record<string, unknown> | undefined): string | un
   return undefined;
 }
 
-function extractLocation(args: Record<string, unknown> | undefined, traceDir: string): {
+function extractLocation(args: Record<string, unknown> | undefined, traceDir: string, lineMapCache: LineMapCache): {
   file?: string;
   line?: number;
   character?: number;
@@ -269,7 +276,7 @@ function extractLocation(args: Record<string, unknown> | undefined, traceDir: st
   const resolvedFile = resolveSourceFilePath(findFirstStringByKeys(args, FILE_KEYS), traceDir);
   const explicitLine = findFirstNumberByKeys(args, LINE_KEYS);
   const pos = findFirstNumberByKeys(args, ["pos", "start", "startPos"]);
-  const line = explicitLine ?? inferLineFromPos(resolvedFile?.lookupPath, pos);
+  const line = explicitLine ?? inferLineFromPos(resolvedFile?.lookupPath, pos, lineMapCache);
   const character = findFirstNumberByKeys(args, CHAR_KEYS);
 
   return { file: resolvedFile?.displayPath, line, character };
@@ -297,15 +304,16 @@ function resolveSourceFilePath(
   };
 }
 
-function inferLineFromPos(file: string | undefined, pos: number | undefined): number | undefined {
-  if (!file || pos === undefined || pos < 0) {
+function inferLineFromPos(file: string | undefined, pos: number | undefined, lineMapCache: LineMapCache): number | undefined {
+  if (!file || pos === undefined || !Number.isSafeInteger(pos) || pos < 0) {
     return undefined;
   }
 
-  const starts = getLineStarts(file);
-  if (!starts || starts.length === 0) {
+  const lineMap = getLineMap(file, lineMapCache);
+  if (!lineMap || pos > lineMap.length) {
     return undefined;
   }
+  const { starts } = lineMap;
 
   let low = 0;
   let high = starts.length - 1;
@@ -322,25 +330,33 @@ function inferLineFromPos(file: string | undefined, pos: number | undefined): nu
   return high + 1;
 }
 
-function getLineStarts(file: string): number[] | undefined {
-  const cached = lineMapCache.get(file);
-  if (cached) {
-    return cached;
+function getLineMap(file: string, lineMapCache: LineMapCache): SourceLineMap | undefined {
+  if (lineMapCache.has(file)) {
+    return lineMapCache.get(file);
   }
 
+  let lineMap: SourceLineMap | undefined;
   try {
-    const text = fs.readFileSync(file, "utf8");
-    const starts = [0];
-    for (let i = 0; i < text.length; i += 1) {
-      if (text.charCodeAt(i) === 10) {
-        starts.push(i + 1);
+    if (fs.statSync(file).isFile()) {
+      const text = fs.readFileSync(file, "utf8");
+      const starts = [0];
+      for (let i = 0; i < text.length; i += 1) {
+        const code = text.charCodeAt(i);
+        if (code === 13) {
+          // CRLF is a single line terminator, as in the TypeScript compiler.
+          if (text.charCodeAt(i + 1) === 10) i += 1;
+          starts.push(i + 1);
+        } else if (code === 10 || code === 0x2028 || code === 0x2029) {
+          starts.push(i + 1);
+        }
       }
+      lineMap = { starts, length: text.length };
     }
-    lineMapCache.set(file, starts);
-    return starts;
   } catch {
-    return undefined;
+    // Source files may not be available on the machine reading the trace.
   }
+  lineMapCache.set(file, lineMap);
+  return lineMap;
 }
 
 function findLookupPath(relativePath: string, traceDir: string): string | undefined {

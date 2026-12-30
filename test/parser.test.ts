@@ -95,6 +95,47 @@ describe("parseTraceDirectory", () => {
     expect(checkExpression?.line).toBe(2);
   });
 
+  it.each(["\n", "\r\n", "\r", "\u2028", "\u2029"])("infers compiler line numbers for %j", (separator) => {
+    const source = ["a", "b", "c"].join(separator);
+    const pos = 2 * (1 + separator.length);
+    const trace = JSON.stringify([
+      { name: "checkExpression", cat: "check", dur: 1000, args: { path: "line-offset.ts", pos } },
+    ]);
+    withTempTraceDir({ "trace.json": trace, "line-offset.ts": source }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir)[0]?.line).toBe(3);
+    });
+  });
+
+  it("does not reuse stale source offsets across separate trace parses", () => {
+    const trace = JSON.stringify([
+      { name: "checkExpression", cat: "check", dur: 1000, args: { path: "changed.ts", pos: 4 } },
+    ]);
+    withTempTraceDir({ "trace.json": trace, "changed.ts": "abcdx" }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir)[0]?.line).toBe(1);
+      fs.writeFileSync(path.join(traceDir, "changed.ts"), "a\nb\nx");
+      expect(parseTraceDirectory(traceDir)[0]?.line).toBe(3);
+    });
+  });
+
+  it.each([-1, 1.5, 100])("omits inferred line for invalid source offset %s", (pos) => {
+    const trace = JSON.stringify([
+      { name: "checkExpression", cat: "check", dur: 1000, args: { path: "offset.ts", pos } },
+    ]);
+    withTempTraceDir({ "trace.json": trace, "offset.ts": "a\nb" }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir)[0]?.line).toBeUndefined();
+    });
+  });
+
+  it("accepts EOF offsets and preserves explicitly recorded line numbers", () => {
+    const trace = JSON.stringify([
+      { name: "checkExpression", cat: "check", dur: 1000, args: { path: "eof.ts", pos: 2 } },
+      { name: "checkExpression", cat: "check", dur: 1000, args: { path: "eof.ts", pos: 100, line: 42 } },
+    ]);
+    withTempTraceDir({ "trace.json": trace, "eof.ts": "a\n" }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir).map((entry) => entry.line)).toEqual([2, 42]);
+    });
+  });
+
   it("ignores directories with JSON names in a trace folder", () => {
     const trace = JSON.stringify([
       { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } },
