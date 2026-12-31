@@ -149,14 +149,16 @@ function loadTypesMap(typesFile: string | undefined): Map<number, TypeInfo> {
     throw new Error(`Invalid type map structure in ${typesFile}: expected an array of type records.`);
   }
 
-  for (const item of parsed.value) {
-    if (!isRecord(item)) {
-      continue;
+  for (const [index, item] of parsed.value.entries()) {
+    const id = isRecord(item) ? numberOrUndefined(item.id) : undefined;
+    // Compiler type IDs are positive integers unique within each type map.
+    // Reject damaged records instead of silently overwriting or dropping
+    // mappings, which would attribute measured timings to the wrong type.
+    if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || !isRecord(item)) {
+      throw new Error(`Invalid type map structure in ${typesFile}: invalid type ID at record ${index + 1}.`);
     }
-
-    const id = numberOrUndefined(item.id);
-    if (id === undefined) {
-      continue;
+    if (typeMap.has(id)) {
+      throw new Error(`Invalid type map structure in ${typesFile}: duplicate type ID ${id} at record ${index + 1}.`);
     }
 
     typeMap.set(id, {
@@ -167,9 +169,6 @@ function loadTypesMap(typesFile: string | undefined): Map<number, TypeInfo> {
     });
   }
 
-  if (parsed.value.length > 0 && typeMap.size === 0) {
-    throw new Error(`Invalid type map structure in ${typesFile}: no type records with numeric IDs.`);
-  }
   return typeMap;
 }
 

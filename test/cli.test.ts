@@ -223,6 +223,29 @@ describe("runCli", () => {
     }
   });
 
+  it("preserves an existing report if type map IDs conflict", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-duplicate-map-"));
+    try {
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([
+        { cat: "checkTypes", name: "instantiateType", dur: 8000, args: { typeId: 42 } },
+      ]));
+      fs.writeFileSync(path.join(dir, "types.json"), JSON.stringify([
+        { id: 42, display: "Correct" }, { id: 42, display: "Wrong" },
+      ]));
+      const outputPath = path.join(dir, "report.json");
+      fs.writeFileSync(outputPath, "previous report");
+      const result = captureCli(() =>
+        runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", outputPath]),
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("duplicate type ID 42");
+      expect(result.stderr).toContain(path.join(dir, "types.json"));
+      expect(fs.readFileSync(outputPath, "utf8")).toBe("previous report");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("allows replacing a previously generated JSON report in the trace directory", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-repeat-report-"));
     try {

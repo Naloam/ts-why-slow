@@ -74,6 +74,27 @@ describe("parseTraceDirectory", () => {
     });
   });
 
+  it.each([
+    [{ id: 42, display: "ConflictingType" }, "duplicate type ID"],
+    [null, "invalid type ID"],
+    [{}, "invalid type ID"],
+    [{ id: 0 }, "invalid type ID"],
+    [{ id: -1 }, "invalid type ID"],
+    [{ id: 1.5 }, "invalid type ID"],
+    [{ id: "43" }, "invalid type ID"],
+    [{ id: 9007199254740992 }, "invalid type ID"],
+  ])("rejects partially corrupt type maps: %j", (badRecord, reason) => {
+    const trace = JSON.stringify([
+      { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeId: 42 } },
+    ]);
+    withTempTraceDir({
+      "trace.17-1.json": trace,
+      "types.17-1.json": JSON.stringify([{ id: 42, display: "CorrectType" }, badRecord]),
+    }, (traceDir) => {
+      expect(() => parseTraceDirectory(traceDir)).toThrow(reason as string);
+    });
+  });
+
   it("does not load an unrelated default type map for numbered traces", () => {
     const trace = JSON.stringify([
       { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeId: 42 } },
