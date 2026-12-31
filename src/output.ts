@@ -8,7 +8,9 @@ export type OutputFormat = "table" | "json" | "md";
 
 export function renderOutput(result: AnalysisResult, format: OutputFormat, color: boolean): string {
   if (format === "json") {
-    return JSON.stringify(result, null, 2);
+    // JSON already escapes C0; escape DEL/C1 as JSON Unicode sequences too.
+    return JSON.stringify(result, null, 2).replace(/[\u007f-\u009f]/g,
+      (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
   }
 
   if (format === "md") {
@@ -52,8 +54,8 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
       const share = result.totalDurationMs > 0 ? (item.durationMs / result.totalDurationMs) * 100 : 0;
       table.push([
         `${index + 1}`,
-        item.typeName,
-        formatLocation(item.location?.file, item.location?.line),
+        escapeControlCharacters(item.typeName),
+        escapeControlCharacters(formatLocation(item.location?.file, item.location?.line)),
         `${Math.round(item.durationMs).toLocaleString()}ms`,
         `${share.toFixed(1)}%`,
         `${item.occurrences}`,
@@ -67,7 +69,7 @@ export function renderOutput(result: AnalysisResult, format: OutputFormat, color
   if (result.suggestions.length > 0) {
     lines.push("\n💡 Suggestions:");
     for (const suggestion of result.suggestions) {
-      lines.push(`  - ${suggestion.typeName}: ${suggestion.advice}`);
+      lines.push(`  - ${escapeControlCharacters(suggestion.typeName)}: ${escapeControlCharacters(suggestion.advice)}`);
     }
   }
 
@@ -111,11 +113,17 @@ function renderMarkdown(result: AnalysisResult): string {
   return lines.join("\n");
 }
 
+// Escape only data fields before formatting, preserving the formatter's own
+// line breaks and optional coloring. A trace may contain real control bytes.
+export function escapeControlCharacters(input: string): string {
+  return input.replace(/[\u0000-\u001f\u007f-\u009f]/g,
+    (char) => `\\x${char.charCodeAt(0).toString(16).padStart(2, "0")}`);
+}
+
 function escapeMd(input: string): string {
   // Trace labels are literal text, not Markdown or HTML. Entities also keep
   // pipe and backslash combinations from changing the GFM table structure.
-  return input
-    .replace(/\r\n|[\r\n]/g, " ")
+  return escapeControlCharacters(input.replace(/\r\n|[\r\n]/g, " "))
     .replace(/[&<>\\|*_\[\]`~]/g, (char) => {
       if (char === "&") return "&amp;";
       if (char === "<") return "&lt;";

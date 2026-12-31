@@ -21,6 +21,31 @@ describe("runCli", () => {
     expect(result.stderr.trim()).toBe(`--top must be a positive integer. Received: ${value}`);
   });
 
+  it("escapes control characters in CLI error values", () => {
+    const result = captureCli(() => runCli(["node", "ts-why-slow", "fixtures/trace/basic", "--format", "bad\u001b]0;test\u0007"]));
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("bad\\x1b]0;test\\x07");
+    expect(result.stderr).not.toContain("\u001b");
+    expect(result.stderr).not.toContain("\u0007");
+  });
+
+  it("does not emit trace-supplied terminal control sequences in the normal CLI report", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-terminal-"));
+    try {
+      const typeName = "Fixture\u001b]0;example\u0007";
+      const event = { cat: "checkTypes", name: "instantiateType", dur: 8000, args: { typeName } };
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([event]));
+      const result = captureCli(() => runCli(["node", "ts-why-slow", dir, "--no-color"]));
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("Fixture\\x1b]0;example\\x07");
+      expect(result.stdout).not.toContain("\u001b");
+      const json = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json"]));
+      expect(JSON.parse(json.stdout).top[0].typeName).toBe(typeName);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects negative min-ms values", () => {
     const result = captureCli(() => runCli(["node", "ts-why-slow", "fixtures/trace/basic", "--min-ms", "-1"]));
 

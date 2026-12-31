@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { Command } from "commander";
 import { parseTraceDirectoryWithInputs } from "./parser.js";
 import { analyzeSlowTypes } from "./analyzer.js";
-import { renderOutput, type OutputFormat } from "./output.js";
+import { escapeControlCharacters, renderOutput, type OutputFormat } from "./output.js";
 
 interface CliOptions {
   top: string;
@@ -35,7 +35,7 @@ export function runCli(argv: string[] = process.argv): number {
     createProgram().parse(argv);
     return 0;
   } catch (error) {
-    process.stderr.write(`${formatCliError(error)}\n`);
+    process.stderr.write(`${escapeControlCharacters(formatCliError(error))}\n`);
     return 1;
   }
 }
@@ -52,7 +52,7 @@ function executeCli(traceDir: string, options: CliOptions): void {
   if (options.output) {
     assertOutputIsNotAnInput(options.output, inputFiles);
     fs.writeFileSync(options.output, `${output}\n`, "utf8");
-    process.stdout.write(`Report written to ${options.output}\n`);
+    process.stdout.write(`Report written to ${escapeControlCharacters(options.output)}\n`);
     return;
   }
 
