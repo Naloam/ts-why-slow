@@ -106,9 +106,17 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
       events = parsed.value.traceEvents;
     }
 
-    // Empty compiler shards are valid, but a different JSON structure is not a trace.
-    if (isCompilerTrace && (!events || (events.length > 0 && !events.some(isTraceEventLike)))) {
-      throw new Error(`Invalid trace structure in ${filePath}: expected an array of trace events or a traceEvents array.`);
+    // Do not silently discard damaged records or attribute their durations to
+    // an anonymous type just because a different record in the shard is valid.
+    // Empty shards and valid untimed/metadata events remain allowed.
+    if (isCompilerTrace) {
+      if (!events) {
+        throw new Error(`Invalid trace structure in ${filePath}: expected an array of trace events or a traceEvents array.`);
+      }
+      const invalidIndex = events.findIndex((event) => !isTraceEventLike(event));
+      if (invalidIndex !== -1) {
+        throw new Error(`Invalid trace structure in ${filePath}: invalid event ${invalidIndex + 1}.`);
+      }
     }
     if (!events) continue;
 

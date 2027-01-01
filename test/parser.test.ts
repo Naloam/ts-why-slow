@@ -275,6 +275,33 @@ describe("parseTraceDirectory", () => {
     }
   });
 
+  it.each([null, 42, {}, { cat: "checkTypes", dur: 1000 }, { name: "broken", cat: 42 }])(
+    "rejects a mixed valid and invalid compiler trace event: %j", (invalidEvent) => {
+      const valid = { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } };
+      for (const name of ["trace.json", "trace.17-2.json"]) {
+        for (const wrapped of [false, true]) {
+          const events = [valid, invalidEvent, valid];
+          withTempTraceDir({ [name]: JSON.stringify(wrapped ? { traceEvents: events } : events) }, (traceDir) => {
+            expect(() => parseTraceDirectory(traceDir)).toThrow(/Invalid trace structure.*event 2/);
+          });
+        }
+      }
+    },
+  );
+
+  it("accepts structurally valid compiler metadata and untimed events", () => {
+    withTempTraceDir({
+      "trace.json": JSON.stringify([
+        { name: "process_name", cat: "__metadata", ph: "M", args: { name: "tsc" } },
+        { name: "checkSourceFile", cat: "check", ph: "B" },
+        { name: "instantiateType", dur: 5000, args: { typeName: "ValidType" } },
+        { name: "checkSourceFile", cat: "check", ph: "E" },
+      ]),
+    }, (traceDir) => {
+      expect(parseTraceDirectory(traceDir).map((entry) => entry.typeName)).toEqual(["ValidType"]);
+    });
+  });
+
   it("allows empty compiler shards and unrelated JSON alongside valid events", () => {
     const trace = JSON.stringify([
       { name: "instantiateType", cat: "checkTypes", dur: 1000, args: { typeName: "ValidType" } },

@@ -239,6 +239,24 @@ describe("runCli", () => {
     }
   });
 
+  it("does not overwrite a report when one event in an otherwise valid compiler shard is malformed", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-mixed-shard-"));
+    try {
+      const valid = { name: "instantiateType", cat: "checkTypes", dur: 2000, args: { typeName: "Actual" } };
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([valid]));
+      fs.writeFileSync(path.join(dir, "trace.2.json"), JSON.stringify([valid, { cat: "checkTypes", dur: 999999 }]));
+      const output = path.join(dir, "report.md");
+      fs.writeFileSync(output, "existing report");
+      const result = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "md", "--output", output]));
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toMatch(/Invalid trace structure.*trace\.2\.json.*event 2/);
+      expect(fs.readFileSync(output, "utf8")).toBe("existing report");
+      expect(result.stdout).toBe("");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("does not overwrite an existing report when the matching type map is corrupt", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-type-map-"));
     try {
