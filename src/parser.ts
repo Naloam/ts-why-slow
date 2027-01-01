@@ -76,6 +76,7 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
   let defaultTypes: Map<number, TypeInfo> | undefined;
   const entries: ParsedTypeTiming[] = [];
   const lineMapCache: LineMapCache = new Map();
+  const sourceReferences = new Set<string>();
   const parseErrors: Error[] = [];
   let sawEvents = false;
 
@@ -121,7 +122,7 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
       ? loadTypesMap(filesByName.get(`types.${suffix}.json`))
       : (defaultTypes ??= loadTypesMap(defaultTypesFile));
     for (const event of events) {
-      const entry = mapEventToTiming(event, typeMap, resolvedTraceDir, lineMapCache);
+      const entry = mapEventToTiming(event, typeMap, resolvedTraceDir, lineMapCache, sourceReferences);
       if (entry) entries.push(entry);
     }
   }
@@ -129,6 +130,11 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
   if (!sawEvents) {
     if (parseErrors.length > 0) throw parseErrors[0];
     throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
+  }
+
+  // Explicit source references are inputs even if line inference was unnecessary.
+  for (const file of sourceReferences) {
+    if (isReadableFile(file)) inputFiles.add(file);
   }
 
   // A source file successfully read for line inference is an input too.
@@ -187,6 +193,7 @@ function mapEventToTiming(
   typeMap: Map<number, TypeInfo>,
   traceDir: string,
   lineMapCache: LineMapCache,
+  sourceReferences: Set<string>,
 ): ParsedTypeTiming | null {
   if (!isRecord(event)) {
     return null;
@@ -213,7 +220,7 @@ function mapEventToTiming(
     extractTypeNameFromTypeIds(name, args, typeMap) ??
     inferTypeFromName(name) ??
     "<anonymous type>";
-  const location = extractLocation(args, traceDir, lineMapCache);
+  const location = extractLocation(args, traceDir, lineMapCache, sourceReferences);
 
   return {
     typeName,
@@ -268,7 +275,12 @@ function extractTypeName(args: Record<string, unknown> | undefined): string | un
   return undefined;
 }
 
-function extractLocation(args: Record<string, unknown> | undefined, traceDir: string, lineMapCache: LineMapCache): {
+function extractLocation(
+  args: Record<string, unknown> | undefined,
+  traceDir: string,
+  lineMapCache: LineMapCache,
+  sourceReferences: Set<string>,
+): {
   file?: string;
   line?: number;
   character?: number;
@@ -278,6 +290,11 @@ function extractLocation(args: Record<string, unknown> | undefined, traceDir: st
   }
 
   const resolvedFile = resolveSourceFilePath(findFirstStringByKeys(args, FILE_KEYS), traceDir);
+  // Existing source references are inputs even when the trace already has a
+  // line number, lacks an offset, or supplies an invalid offset. Prevent a
+  // report from overwriting that source without having to read its contents.
+  const lookupPath = resolvedFile?.lookupPath;
+  if (lookupPath) sourceReferences.add(lookupPath);
   const explicitLine = findFirstNumberByKeys(args, LINE_KEYS);
   const pos = findFirstNumberByKeys(args, ["pos", "start", "startPos"]);
   const line = explicitLine ?? inferLineFromPos(resolvedFile?.lookupPath, pos, lineMapCache);

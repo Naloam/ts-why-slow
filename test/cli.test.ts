@@ -163,6 +163,42 @@ describe("runCli", () => {
     },
   );
 
+  it.each([
+    ["explicit line", { line: 2 }, "absolute"],
+    ["no offset", {}, "relative"],
+    ["negative offset", { pos: -1 }, "absolute"],
+    ["fractional offset", { pos: 1.5 }, "absolute"],
+    ["explicit line via hard link", { line: 2 }, "hard-link"],
+    ["explicit line via symlink", { line: 2 }, "symlink"],
+  ] as const)("keeps referenced source intact without line inference (%s)", (_label, location, target) => {
+    if (target === "symlink" && process.platform === "win32") return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-source-ref-"));
+    try {
+      const traceDir = path.join(dir, "trace");
+      fs.mkdirSync(traceDir);
+      const source = path.join(dir, "sample.ts");
+      const content = "type A = string;\ntype B = A;";
+      fs.writeFileSync(source, content);
+      const event = {
+        cat: "check", name: "checkExpression", dur: 8000,
+        args: { typeName: "Fixture", path: target === "relative" ? "sample.ts" : source, ...location },
+      };
+      fs.writeFileSync(path.join(traceDir, "trace.json"), JSON.stringify([event]));
+      const outputPath = target === "hard-link" || target === "symlink" ? path.join(dir, "report.txt") : source;
+      if (target === "hard-link") fs.linkSync(source, outputPath);
+      if (target === "symlink") fs.symlinkSync(source, outputPath);
+      const report = captureCli(() =>
+        runCli(["node", "ts-why-slow", traceDir, "--format", "json", "--output", outputPath]),
+      );
+      expect(report.exitCode).toBe(1);
+      expect(report.stderr).toContain("Refusing to overwrite trace input");
+      expect(report.stdout).toBe("");
+      expect(fs.readFileSync(source, "utf8")).toBe(content);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("allows writing reports when source files are missing and when unrelated reports already exist", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-missing-source-"));
     try {
