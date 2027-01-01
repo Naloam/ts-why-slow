@@ -21,6 +21,7 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 
 const TYPE_NAME_KEYS = ["typeName", "type", "targetType", "symbolName", "name", "aliasName"];
 const FILE_KEYS = ["file", "path", "fileName", "sourceFile"];
+const FILE_KEY_SET = new Set(FILE_KEYS);
 const LINE_KEYS = ["line", "lineNumber", "startLine"];
 const CHAR_KEYS = ["character", "column", "startCharacter", "startCol"];
 const TYPE_ID_KEYS = ["typeId", "targetId", "sourceId", "id", "objectTypeId", "sourceTypeId", "targetTypeId"];
@@ -140,9 +141,12 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
     throw new Error(`No trace events found in ${traceDir}. Expected trace.json from tsc --generateTrace.`);
   }
 
-  // Explicit source references are inputs even if line inference was unnecessary.
-  for (const file of sourceReferences) {
-    if (isReadableFile(file)) inputFiles.add(file);
+  // Resolve each distinct raw source reference, including those from parse,
+  // bind, program and untimed events that do not contribute to the report.
+  // This protects a compiler input even if it had no expensive type checks.
+  for (const reference of sourceReferences) {
+    const file = resolveSourceFilePath(reference, resolvedTraceDir)?.lookupPath;
+    if (file && isReadableFile(file)) inputFiles.add(file);
   }
 
   // A source file successfully read for line inference is an input too.
@@ -210,6 +214,10 @@ function mapEventToTiming(
   const name = stringOrUndefined(event.name) ?? "unknown";
   const category = stringOrUndefined(event.cat) ?? "unknown";
   const kind = `${category}:${name}`;
+  const args = isRecord(event.args) ? event.args : undefined;
+  // Source protection must not depend on timing eligibility or a single
+  // selected report location. Track path fields before excluding events.
+  collectSourceReferences(args, sourceReferences);
 
   if (!looksLikeTypeCheckEvent(name, category, event.args)) {
     return null;
@@ -222,13 +230,12 @@ function mapEventToTiming(
 
   const durationMs = durationRaw / 1000;
 
-  const args = isRecord(event.args) ? event.args : undefined;
   const typeName =
     extractTypeName(args) ??
     extractTypeNameFromTypeIds(name, args, typeMap) ??
     inferTypeFromName(name) ??
     "<anonymous type>";
-  const location = extractLocation(args, traceDir, lineMapCache, sourceReferences);
+  const location = extractLocation(args, traceDir, lineMapCache);
 
   return {
     typeName,
@@ -283,11 +290,31 @@ function extractTypeName(args: Record<string, unknown> | undefined): string | un
   return undefined;
 }
 
+function collectSourceReferences(args: Record<string, unknown> | undefined, references: Set<string>): void {
+  if (!args) return;
+  // Trace JSON has no cycles. Use an explicit stack to avoid adding recursion
+  // risk for deeply nested argument objects and collect every recognized key.
+  const pending: unknown[] = [args];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (Array.isArray(value)) {
+      for (const child of value) pending.push(child);
+    } else if (isRecord(value)) {
+      for (const [key, child] of Object.entries(value)) {
+        if (FILE_KEY_SET.has(key) && typeof child === "string" && child.length > 0) {
+          references.add(child);
+        } else if (child !== null && typeof child === "object") {
+          pending.push(child);
+        }
+      }
+    }
+  }
+}
+
 function extractLocation(
   args: Record<string, unknown> | undefined,
   traceDir: string,
   lineMapCache: LineMapCache,
-  sourceReferences: Set<string>,
 ): {
   file?: string;
   line?: number;
@@ -298,11 +325,6 @@ function extractLocation(
   }
 
   const resolvedFile = resolveSourceFilePath(findFirstStringByKeys(args, FILE_KEYS), traceDir);
-  // Existing source references are inputs even when the trace already has a
-  // line number, lacks an offset, or supplies an invalid offset. Prevent a
-  // report from overwriting that source without having to read its contents.
-  const lookupPath = resolvedFile?.lookupPath;
-  if (lookupPath) sourceReferences.add(lookupPath);
   const explicitLine = findFirstNumberByKeys(args, LINE_KEYS);
   const pos = findFirstNumberByKeys(args, ["pos", "start", "startPos"]);
   const line = explicitLine ?? inferLineFromPos(resolvedFile?.lookupPath, pos, lineMapCache);

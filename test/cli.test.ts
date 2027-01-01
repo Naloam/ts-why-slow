@@ -199,6 +199,75 @@ describe("runCli", () => {
     }
   });
 
+  it.each([
+    ["parse", "createSourceFile", undefined, "absolute"],
+    ["program", "findSourceFile", undefined, "relative"],
+    ["bind", "bindSourceFile", undefined, "absolute"],
+    ["check", "checkSourceFile", 8000, "absolute"],
+    ["check", "checkExpression", undefined, "absolute"],
+    ["check", "checkExpression", 0, "absolute"],
+    ["parse", "createSourceFile", undefined, "hard-link"],
+    ["parse", "createSourceFile", undefined, "symlink"],
+  ] as const)("protects referenced source even when %s:%s is not analyzed (%s, %s)",
+    (cat, name, dur, target) => {
+      if (target === "symlink" && process.platform === "win32") return;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-cold-source-"));
+      try {
+        const traceDir = path.join(dir, "trace");
+        fs.mkdirSync(traceDir);
+        const source = path.join(dir, "sample.ts");
+        const content = "export type C = string;\n";
+        fs.writeFileSync(source, content);
+        const events = [
+          { cat, name, dur, args: { path: target === "relative" ? "sample.ts" : source } },
+          { cat: "checkTypes", name: "instantiateType", dur: 7000, args: { typeName: "HotType" } },
+        ];
+        fs.writeFileSync(path.join(traceDir, "trace.json"), JSON.stringify(events));
+        const outputPath = target === "hard-link" || target === "symlink" ? path.join(dir, "alias.txt") : source;
+        if (target === "hard-link") fs.linkSync(source, outputPath);
+        if (target === "symlink") fs.symlinkSync(source, outputPath);
+        // Ignored/untimed events must not change the reported timings.
+        const ordinary = captureCli(() => runCli(["node", "ts-why-slow", traceDir, "--format", "json"]));
+        expect(ordinary.exitCode).toBe(0);
+        expect(JSON.parse(ordinary.stdout).top.map((entry: { typeName: string }) => entry.typeName)).toEqual(["HotType"]);
+        const result = captureCli(() => runCli(["node", "ts-why-slow", traceDir, "--format", "json", "-o", outputPath]));
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("Refusing to overwrite trace input");
+        expect(result.stdout).toBe("");
+        expect(fs.readFileSync(source, "utf8")).toBe(content);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("protects every nested file reference without changing the chosen timing location", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-many-source-"));
+    try {
+      const first = path.join(dir, "first.ts");
+      const second = path.join(dir, "second.ts");
+      const third = path.join(dir, "third.ts");
+      for (const file of [first, second, third]) fs.writeFileSync(file, "type T = string;\n");
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([
+        { cat: "check", name: "checkExpression", dur: 7000, args: {
+          file: first, line: 1, typeName: "HotType",
+          nested: [{ path: second }, { path: third }],
+        } },
+      ]));
+      const ordinary = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json"]));
+      expect(ordinary.exitCode).toBe(0);
+      expect(JSON.parse(ordinary.stdout).top[0].location.file).toBe(first.replace(/\\/g, "/"));
+      for (const file of [first, second, third]) {
+        const result = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json", "-o", file]));
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("Refusing to overwrite trace input");
+        expect(fs.readFileSync(file, "utf8")).toBe("type T = string;\n");
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("allows writing reports when source files are missing and when unrelated reports already exist", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-missing-source-"));
     try {
