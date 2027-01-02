@@ -389,6 +389,84 @@ describe("runCli", () => {
     }
   });
 
+  it.each(["trace.2.json", "trace.7-2.json", "types.json", "types.2.json", "types.7-2.json", "legend.json", "TRACE.3.JSON"])(
+    "refuses creating reserved compiler artifact %s inside a trace directory",
+    (name) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-reserved-"));
+      try {
+        const trace = JSON.stringify([{ cat: "checkTypes", name: "instantiateType", dur: 5000, args: { typeName: "Fixture" } }]);
+        fs.writeFileSync(path.join(dir, "trace.json"), trace);
+        const output = path.join(dir, name);
+        const rejected = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", output]));
+        expect(rejected.exitCode).toBe(1);
+        expect(rejected.stderr).toContain("reserved compiler artifact");
+        expect(fs.existsSync(output)).toBe(false);
+        expect(fs.readFileSync(path.join(dir, "trace.json"), "utf8")).toBe(trace);
+        const repeated = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json"]));
+        expect(repeated.exitCode).toBe(0);
+        expect(JSON.parse(repeated.stdout).top[0].typeName).toBe("Fixture");
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("allows a reserved-looking report name outside the analyzed trace directory", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-reserved-outside-"));
+    try {
+      const traceDir = path.join(dir, "input");
+      fs.mkdirSync(traceDir);
+      fs.writeFileSync(path.join(traceDir, "trace.json"), JSON.stringify([
+        { cat: "checkTypes", name: "instantiateType", dur: 5000, args: { typeName: "Fixture" } },
+      ]));
+      const output = path.join(dir, "trace.2.json");
+      const result = captureCli(() => runCli(["node", "ts-why-slow", traceDir, "--format", "json", "--output", output]));
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(fs.readFileSync(output, "utf8")).top[0].typeName).toBe("Fixture");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a reserved output through a directory alias", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-reserved-alias-"));
+    try {
+      const traceDir = path.join(dir, "input");
+      fs.mkdirSync(traceDir);
+      fs.writeFileSync(path.join(traceDir, "trace.json"), JSON.stringify([
+        { cat: "checkTypes", name: "instantiateType", dur: 5000, args: { typeName: "Fixture" } },
+      ]));
+      const alias = path.join(dir, "alias");
+      fs.symlinkSync(traceDir, alias, process.platform === "win32" ? "junction" : "dir");
+      const output = path.join(alias, "trace.2.json");
+      const result = captureCli(() => runCli(["node", "ts-why-slow", traceDir, "--format", "json", "--output", output]));
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("reserved compiler artifact");
+      expect(fs.existsSync(path.join(traceDir, "trace.2.json"))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("does not follow a dangling output link to create a reserved artifact", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-dangling-output-"));
+    try {
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([
+        { cat: "checkTypes", name: "instantiateType", dur: 5000, args: { typeName: "Fixture" } },
+      ]));
+      const target = path.join(dir, "trace.2.json");
+      const output = path.join(dir, "report.json");
+      fs.symlinkSync(target, output);
+      const result = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json", "--output", output]));
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("dangling output symlink");
+      expect(fs.existsSync(target)).toBe(false);
+      expect(fs.lstatSync(output).isSymbolicLink()).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("allows replacing a previously generated JSON report in the trace directory", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-repeat-report-"));
     try {

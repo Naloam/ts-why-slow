@@ -34,6 +34,13 @@ const NUMBERED_TRACE = /^trace\.(\d+(?:-\d+)?)\.json$/i;
 const TYPE_MAP_FILE = /^types(?:\.\d+(?:-\d+)?)?\.json$/i;
 const COMPILER_TRACE_METADATA = "legend.json";
 
+/** Names reserved for compiler-generated trace, type-map and metadata files. */
+export function isCompilerArtifactName(fileName: string): boolean {
+  const name = fileName.toLowerCase();
+  return name === "trace.json" || NUMBERED_TRACE.test(name) ||
+    TYPE_MAP_FILE.test(name) || name === COMPILER_TRACE_METADATA;
+}
+
 interface SourceLineMap {
   starts: number[];
   length: number;
@@ -67,11 +74,7 @@ export function parseTraceDirectoryWithInputs(traceDir: string): {
     throw new Error(`No JSON trace files found in ${traceDir}`);
   }
 
-  const inputFiles = new Set(jsonFiles.filter((file) => {
-    const name = path.basename(file).toLowerCase();
-    return name === "trace.json" || NUMBERED_TRACE.test(name) ||
-      TYPE_MAP_FILE.test(name) || name === COMPILER_TRACE_METADATA;
-  }));
+  const inputFiles = new Set(jsonFiles.filter((file) => isCompilerArtifactName(path.basename(file))));
   const filesByName = new Map(jsonFiles.map((file) => [path.basename(file).toLowerCase(), file]));
   const defaultTypesFile = filesByName.get("types.json");
   let defaultTypes: Map<number, TypeInfo> | undefined;

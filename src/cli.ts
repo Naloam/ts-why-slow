@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Command } from "commander";
-import { parseTraceDirectoryWithInputs } from "./parser.js";
+import { isCompilerArtifactName, parseTraceDirectoryWithInputs } from "./parser.js";
 import { analyzeSlowTypes } from "./analyzer.js";
 import { escapeControlCharacters, renderOutput, type OutputFormat } from "./output.js";
 
@@ -50,7 +50,7 @@ function executeCli(traceDir: string, options: CliOptions): void {
   const output = renderOutput(result, format, options.output ? false : options.color);
 
   if (options.output) {
-    assertOutputIsNotAnInput(options.output, inputFiles);
+    assertOutputIsNotAnInput(options.output, inputFiles, traceDir);
     fs.writeFileSync(options.output, `${output}\n`, "utf8");
     process.stdout.write(`Report written to ${escapeControlCharacters(options.output)}\n`);
     return;
@@ -59,9 +59,15 @@ function executeCli(traceDir: string, options: CliOptions): void {
   process.stdout.write(`${output}\n`);
 }
 
-function assertOutputIsNotAnInput(outputPath: string, inputFiles: Set<string>): void {
+function assertOutputIsNotAnInput(outputPath: string, inputFiles: Set<string>, traceDir: string): void {
   const outputStat = fs.statSync(outputPath, { bigint: true, throwIfNoEntry: false });
   if (!outputStat) {
+    // A dangling link can create a compiler artifact under an unrelated name.
+    // Do not follow an unresolved output link to a new file.
+    if (fs.lstatSync(outputPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw new Error(`Refusing to write through dangling output symlink: ${outputPath}`);
+    }
+    assertOutputIsNotReservedArtifact(outputPath, traceDir);
     return;
   }
 
@@ -74,6 +80,26 @@ function assertOutputIsNotAnInput(outputPath: string, inputFiles: Set<string>): 
     if (sameFile) {
       throw new Error(`Refusing to overwrite trace input: ${inputPath} (output: ${outputPath})`);
     }
+  }
+  assertOutputIsNotReservedArtifact(outputPath, traceDir);
+  // Existing symlinks may refer to a reserved path under a different name.
+  assertOutputIsNotReservedArtifact(resolvedOutput, traceDir);
+}
+
+function assertOutputIsNotReservedArtifact(outputPath: string, traceDir: string): void {
+  if (!isCompilerArtifactName(path.basename(outputPath))) return;
+
+  // Resolve the parent rather than the leaf: the report may not exist yet.
+  // Keep path.dirname's original path components to resolve directory aliases.
+  const outputParent = fs.realpathSync.native(path.dirname(outputPath));
+  const resolvedTrace = fs.realpathSync.native(path.resolve(traceDir));
+  const parentStat = fs.statSync(outputParent, { bigint: true });
+  const traceStat = fs.statSync(resolvedTrace, { bigint: true });
+  const sameDirectory =
+    path.relative(resolvedTrace, outputParent) === "" ||
+    (parentStat.ino !== 0n && parentStat.ino === traceStat.ino && parentStat.dev === traceStat.dev);
+  if (sameDirectory) {
+    throw new Error(`Refusing to write report to reserved compiler artifact: ${outputPath}`);
   }
 }
 

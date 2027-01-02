@@ -48,7 +48,7 @@ For project references, run `tsc -b --generateTrace ./trace-output`. The CLI pai
 - `--top <n>`: show top N records (default 10)
 - `--min-ms <n>`: ignore types whose total duration is below the threshold in ms (default 1)
 - `--format <table|json|md>`: output mode (default table)
-- `--output <file>`: write report to file without overwriting trace inputs or source files read for line inference
+- `--output <file>`: write report to file without overwriting trace inputs or source files read for line inference; reserved compiler artifact names in the trace directory and dangling output symlinks are rejected
 - `--no-color`: disable color
 
 ## Performance Tips
