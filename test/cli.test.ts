@@ -46,6 +46,26 @@ describe("runCli", () => {
     }
   });
 
+  it("reports anonymous expression costs by location instead of assigning all costs to one file", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ts-why-slow-anonymous-"));
+    try {
+      fs.writeFileSync(path.join(dir, "trace.json"), JSON.stringify([
+        { cat: "check", name: "checkExpression", dur: 6000, args: { path: "a.ts", line: 2 } },
+        { cat: "check", name: "checkExpression", dur: 5000, args: { path: "b.ts", line: 2 } },
+        { cat: "check", name: "checkExpression", dur: 4000, args: { path: "a.ts", line: 2 } },
+        { cat: "checkTypes", name: "structuredTypeRelatedTo", dur: 3000, args: { sourceId: 1, targetId: 2 } },
+      ]));
+      const result = captureCli(() => runCli(["node", "ts-why-slow", dir, "--format", "json"]));
+      expect(result.exitCode).toBe(0);
+      const report: AnalysisResult = JSON.parse(result.stdout);
+      expect(report.top.map(({ location, durationMs, occurrences }) => [location?.file, durationMs, occurrences]))
+        .toEqual([["a.ts", 10, 2], ["b.ts", 5, 1], [undefined, 3, 1]]);
+      expect(report.totalDurationMs).toBe(18);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects negative min-ms values", () => {
     const result = captureCli(() => runCli(["node", "ts-why-slow", "fixtures/trace/basic", "--min-ms", "-1"]));
 

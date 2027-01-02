@@ -76,6 +76,6 @@ node dist/cli.js ./trace-output --format json
 ## Limitations
 
 - Trace schema can vary by TypeScript version.
-- Some events still do not expose direct type names, even with `types.json` mapping.
+- Some events still do not expose direct type names, even with `types.json` mapping. Anonymous labels (`<anonymous type>`, `{}`) are grouped by available file, line and character; unlocated events stay in a separate bucket for each label. Named types still aggregate across locations, showing the largest individual event's location. Durations and shares sum recorded events after filtering; nested events may overlap, so they are not wall-clock time.
 - Some events do not carry exact source positions.
 - Suggestions are heuristic and should be validated with profiling changes.

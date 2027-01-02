@@ -9,7 +9,14 @@ export function analyzeSlowTypes(
   const peakEntryDurationByType = new Map<string, number>();
 
   for (const entry of entries) {
-    const key = entry.typeName;
+    // An anonymous label is not a type identity. Keep unrelated source
+    // locations separate, including the unlocated bucket. Named types retain
+    // their existing cross-location aggregation.
+    const key = entry.typeName === "<anonymous type>" || entry.typeName === "{}"
+      ? JSON.stringify([entry.typeName, entry.file ?? null,
+          entry.file ? entry.line ?? null : null,
+          entry.file ? entry.character ?? null : null])
+      : JSON.stringify([entry.typeName]);
     const current = grouped.get(key);
     if (!current) {
       grouped.set(key, {
@@ -73,8 +80,8 @@ function createSuggestions(items: SlowTypeRecord[], maxCount: number): Suggestio
     if (normalized.includes("anonymous") || normalized === "{}") {
       suggestions.push({
         typeName: name,
-        reason: "事件缺少直接类型名，主要来自表达式检查",
-        advice: "结合 --format json 查看热点文件与 kind，并优先重构该文件中的复杂表达式与推断链",
+        reason: "事件缺少可区分的类型名",
+        advice: "结合 --format json 查看已知热点位置与 kind；未知位置不应归因到某个源码文件",
       });
       if (suggestions.length >= maxCount) {
         break;
